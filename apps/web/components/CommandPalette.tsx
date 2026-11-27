@@ -4,11 +4,16 @@ import { useRouter } from "next/navigation";
 
 // Palette de commandes ⌘K / Ctrl+K — navigation rapide + filtre clavier (UX pro).
 const PAGES: [string, string][] = [
-  ["/accueil", "Accueil"], ["/dashboard", "Dashboard"], ["/data", "Données"], ["/universe", "Univers"],
-  ["/macro", "Macro"], ["/crypto", "Crypto"], ["/themes", "Thèmes de marché"], ["/events", "Événements"], ["/fundamentals", "Fondamentaux"], ["/investors", "Investisseurs"],
-  ["/ml", "Signaux ML"], ["/sentiment", "Sentiment & news"], ["/conviction", "Conviction"],
-  ["/portfolio", "Portefeuille & Analyse"], ["/risk", "Risque"],
-  ["/positions", "Positions"], ["/analyse-portefeuille", "Analyser mon portefeuille"], ["/trades", "Trades"], ["/live", "Portefeuille réel"],
+  ["/accueil", "Accueil"], ["/dashboard", "Dashboard"], ["/positions", "Positions"],
+  ["/analyse-portefeuille", "Analyser mon portefeuille"], ["/screener", "Screener"],
+  ["/universe", "Univers"], ["/data", "Données"], ["/macro", "Macro"], ["/crypto", "Crypto"],
+  ["/themes", "Thèmes de marché"], ["/events", "Événements"], ["/x", "Veille X"],
+  ["/fundamentals", "Fondamentaux"], ["/investors", "Investisseurs"], ["/ml", "Signaux ML"],
+  ["/sentiment", "Sentiment & news"], ["/conviction", "Conviction"],
+  ["/portfolio", "Portefeuille & Analyse"], ["/risk", "Risque"], ["/trades", "Trades"],
+  ["/journal", "Journal de trading"], ["/live", "Portefeuille réel"],
+  ["/methode", "Méthode"], ["/echecs", "Échecs & limites"], ["/glossaire", "Glossaire"],
+  ["/profil", "Mon profil"], ["/notes", "Notes"], ["/fiche", "Fiche 360"],
 ];
 
 export function CommandPalette() {
@@ -39,6 +44,7 @@ export function CommandPalette() {
   const go = (href: string) => { setOpen(false); router.push(href); };
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[18vh] px-4"
+      role="dialog" aria-modal="true" aria-label="Palette de commandes"
       style={{ background: "rgba(0,0,0,.5)" }} onClick={() => setOpen(false)}>
       <div className="w-full max-w-lg card overflow-hidden" onClick={(e) => e.stopPropagation()}
         style={{ boxShadow: "var(--shadow)" }}>

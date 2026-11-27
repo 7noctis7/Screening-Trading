@@ -6,6 +6,9 @@
 import { StepBanner } from "@/components/Pipeline";
 import { PortefeuilleLive } from "@/components/PortefeuilleLive";
 import { BandeauKillSwitch } from "@/components/BandeauKillSwitch";
+import { DiagnosticSatellite } from "@/components/DiagnosticSatellite";
+import { DateArrete } from "@/components/DateArrete";
+import { QueryError } from "@/components/QueryError";
 import { useMemo, useState } from "react";
 import { usePositions } from "@/lib/api";
 import { TechnicalChart } from "@/components/TechnicalChart";
@@ -98,7 +101,7 @@ function GapBar({ gap }: { gap: number | null }) {
 }
 
 export default function Positions() {
-  const { data } = usePositions();
+  const { data, isError, error, refetch } = usePositions();
   const [sel, setSel] = useState<string | null>(null);
   const pos = data?.real_positions ?? [];
   // Plancher de ligne PUBLIÉ par l'API (packages/execution/rebalance_plan, QUANT_MIN_POSITION).
@@ -126,6 +129,7 @@ export default function Positions() {
     for (const x of r) x.hasChart = !!series[x.symbol];
     return r;
   }, [pos, alloc, acc, earnings, series]);
+  if (isError && !data) return <QueryError error={error} onRetry={() => refetch()} quoi="vos positions" />;
   if (!data) return <PageSkeleton />;
 
   const aEq = acc.alpaca?.equity ?? 0, bEq = compteCrypto(acc)?.equity ?? 0;
@@ -225,6 +229,7 @@ export default function Positions() {
         d'écart, on ne touche à rien : bouger pour si peu coûterait plus que ça ne rapporte. Aucun
         chiffre inventé — « n/d » quand un compte est déconnecté.</p>
       <StepBanner active="portfolio" />
+      <DateArrete date={data?.as_of} quoi="Cibles du modèle (le bloc ci-dessous est lu en direct chez le courtier)" />
 
       {/* LU CHEZ LE COURTIER, pas dans le snapshot : le tableau ci-dessous décrit la
           CIBLE du modèle (rythme quotidien), ce bloc décrit le COMPTE (rythme de la
@@ -232,6 +237,7 @@ export default function Positions() {
       <PortefeuilleLive />
 
       <BandeauKillSwitch etat={data?.kill_switch} />
+      <DiagnosticSatellite diag={data?.preset_diagnostic} />
 
       {toutBloque && !data?.kill_switch?.breach && (
         // Le rebalancement ne peut RIEN ouvrir. Sans ce bandeau, la liste ressemble à des

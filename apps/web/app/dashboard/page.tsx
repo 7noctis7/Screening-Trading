@@ -1,6 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { StepBanner } from "@/components/Pipeline";
+import { BandeauKillSwitch } from "@/components/BandeauKillSwitch";
+import { DiagnosticSatellite } from "@/components/DiagnosticSatellite";
+import { QueryError } from "@/components/QueryError";
 import { useDashboard, useScreener, useSentiment, usePresetLedger, usePositions, useAnalytics } from "@/lib/api";
 import { MetricCard } from "@/components/MetricCard";
 import { expliqueDrawdown, expliqueSharpe } from "@/lib/plain";
@@ -44,7 +48,7 @@ const PERIODS: [string, number][] = [["1A", 1], ["2A", 2], ["3A", 3], ["5A", 5],
 // vaut 100 000. Mettre « 2 400 $ » face à « 3 700 $ » ne dit rien ; « 24 % contre 3,7 % » dit
 // tout. L'écart de poids est la seule quantité qui répond à « est-ce que je réplique ? ».
 export default function Dashboard() {
-  const { data: d } = useDashboard();
+  const { data: d, isError, error, refetch } = useDashboard();
   const { data: s } = useScreener();
   const { data: sent } = useSentiment();
   const [years, setYears] = useState(0);   // 0 = tout
@@ -78,6 +82,7 @@ export default function Dashboard() {
       out[k] = rebase((years ? arr.filter((p) => p.t >= cutT) : arr));
     return out;
   }, [d?.benchmarks, sliced, years]);
+  if (isError && !d) return <QueryError error={error} onRetry={() => refetch()} quoi="le tableau de bord" />;
   if (!d) return <PageSkeleton />;
   // KPI héros = vérité API (`perf_summary` via `metrics_payload`). Ne PAS recalculer
   // Sharpe/Sortino/CAGR/MaxDD en TS (`statsFrom`) : formules ≠ Python (ddof, déviation
@@ -91,6 +96,8 @@ export default function Dashboard() {
           stratégie : {d.strategy_label}</span>}</h1>
       <StepBanner active="screener" />
       <DateArrete date={d.as_of} quoi="Chiffres du tableau de bord" />
+      <BandeauKillSwitch etat={pos?.kill_switch} />
+      <DiagnosticSatellite diag={d.preset_diagnostic} compact />
       <VerdictQqq attribution={ana?.attribution} />
       <RegimeBanner regime={d.regime} />
       <SentimentBanner sentiment={sent} />
@@ -114,7 +121,7 @@ export default function Dashboard() {
           style={{ background: "color-mix(in srgb, var(--warn) 18%, transparent)", color: "var(--warn)" }}>
           Modélisé
         </span>
-        <span className="text-muted2">simulation sur des prix réels, frais modélisés — pas un relevé de courtier, et pas de l'argent réel · le vôtre est sur <a href="/positions" className="text-accent">/positions</a></span>
+        <span className="text-muted2">simulation sur des prix réels, frais modélisés — pas un relevé de courtier, et pas de l'argent réel · le vôtre est sur <Link href="/positions" className="text-accent">/positions</Link></span>
         {/* La fenêtre EN TOUTES LETTRES sous les tuiles. Sans elle, trois « gain / risque »
             différents cohabitaient sur la même page — 2,43 ici, 1,07 dans le bandeau
             honnêteté, 0,98 pour la stratégie seule — et rien ne disait qu'ils ne portaient
@@ -287,7 +294,7 @@ export default function Dashboard() {
               {rp.length > 0 && <table className="w-full text-sm mono mb-3"><thead className="text-muted text-xs"><tr>
                 <th className="text-left font-normal">Position</th><th className="text-left font-normal">Courtier</th><th className="text-right font-normal">Quantité</th>
                 <th className="text-right font-normal" title="Prix moyen auquel vous avez acheté cette ligne.">Prix d'achat moyen</th><th className="text-right font-normal">Prix du jour</th><th className="text-right font-normal">Valeur</th>
-                <th className="text-right font-normal" title="Gain ou perte de la ligne, en euros.">Gain / perte</th><th className="text-right font-normal">%</th></tr></thead>
+                <th className="text-right font-normal" title="Gain ou perte de la ligne, en dollars.">Gain / perte</th><th className="text-right font-normal">%</th></tr></thead>
                 <tbody>{rp.map((p: any, i: number) => (<tr key={i} className="border-t border-border">
                   <td className="py-1">{p.symbol}</td><td className="font-sans text-xs">{p.broker}</td><td className="text-right">{(p.qty ?? 0).toFixed(4)}</td>
                   <td className="text-right">{p.avg_price == null ? "—" : `$${dlt(p.avg_price)}`}</td><td className="text-right">${dlt(p.price)}</td>

@@ -1,10 +1,17 @@
 // Client API — le front consomme l'API, AUCUNE logique de trading ici.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const BASE = API_BASE;
 // Mode STATIQUE (GitHub Pages) : on lit des instantanés JSON figés au lieu d'interroger l'API.
 const STATIC = process.env.NEXT_PUBLIC_STATIC === "1";
 const BP = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
+function _timeoutSignal(ms: number): AbortSignal | undefined {
+  return typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
 
 function _staticUrl(path: string): string {
   // "/api/portfolio" → "<base>/data/portfolio.json" ; les query (overlays, …) sont neutralisés.
@@ -12,9 +19,9 @@ function _staticUrl(path: string): string {
   return `${BP}/data/${name}.json`;
 }
 
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, timeoutMs = 15000): Promise<T> {
   const url = STATIC ? _staticUrl(path) : `${BASE}${path}`;
-  const r = await fetch(url);
+  const r = await fetch(url, { signal: _timeoutSignal(timeoutMs) });
   if (!r.ok) throw new Error(`API ${path}: ${r.status}`);
   return r.json();
 }
@@ -57,7 +64,8 @@ export async function analyzePortfolio(positions: { ticker: string; weight: numb
   let response: Response;
   try {
     response = await fetch(`${BASE}/api/portfolio/analyze`, { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      signal: _timeoutSignal(60000) });
   } catch {
     return _indisponible(_raisonTransport());
   }
@@ -79,7 +87,8 @@ export async function portfolioSentiment(positions: { ticker: string; weight: nu
   let response: Response;
   try {
     response = await fetch(`${BASE}/api/portfolio/sentiment`, { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ positions: rows }) });
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ positions: rows }),
+      signal: _timeoutSignal(60000) });
   } catch {
     return { available: false, reason: _raisonTransport() };
   }
@@ -135,6 +144,16 @@ const q = (key: string, path: string, ms: number = LIVE) =>
   });
 
 export const useMeta = () => q("meta", "/api/meta", 60000);
+// Contrôle léger (/health, ~200 octets, ne déclenche jamais de build) pour LiveBadge.
+export const useHealth = () =>
+  useQuery({
+    queryKey: ["health"],
+    enabled: !STATIC,
+    queryFn: () => get<any>("/health", 5000),
+    refetchInterval: 15000, refetchOnWindowFocus: false,
+    staleTime: 10000, gcTime: 120000,
+    placeholderData: keepPreviousData,
+  });
 export const useDashboard = () => q("dashboard", "/api/dashboard", 15000);
 // Chiffres de l'intro : ils ne changent qu'au rebuild quotidien du snapshot —
 // les re-demander toutes les 15 s coûterait sans rien apprendre.

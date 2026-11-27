@@ -121,7 +121,7 @@ function StatusDot({ meta, withLabel = false }: { meta: any; withLabel?: boolean
     <Link href="/data" title={title}
       className={`items-center gap-1.5 text-[11px] text-muted2 mono px-2 py-1 rounded-md border border-border hover:text-fg transition-colors ${withLabel ? "inline-flex" : "hidden md:inline-flex"}`}>
       <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: tone, boxShadow: `0 0 8px ${tone}` }} />
-      {(withLabel || true) && label}
+      {label}
     </Link>
   );
 }
@@ -195,12 +195,6 @@ export function Nav() {
         {GROUPS.map(([section, hrefs]) => (
           <DesktopMenu key={section} section={section} hrefs={hrefs} path={path} />
         ))}
-        <Link href="/crypto"
-          className={`px-3 py-1.5 rounded-[10px] text-sm transition-all duration-150 border ${
-            isActive("/crypto", path) ? "bg-surfaceAlt text-fg border-border2 shadow"
-                                      : "text-muted hover:text-fg hover:bg-surfaceAlt border-transparent"}`}>
-          Crypto
-        </Link>
         <span className="ml-auto" />
         <Link href="/dashboard"
           className={`px-3 py-1.5 rounded-[10px] text-sm transition-all duration-150 border ${
@@ -219,7 +213,8 @@ export function Nav() {
   // Rendu via PORTAL dans <body> : le <nav> a un backdrop-filter, qui « piège » sinon les éléments
   // position:fixed (ils se positionnent par rapport au nav et non au viewport → tiroir écrasé en haut).
   const drawer = (
-    <div className="md:hidden fixed inset-0 z-[60]" onClick={() => setOpen(false)}>
+    <div className="md:hidden fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Navigation"
+      onClick={() => setOpen(false)}>
       <div className="absolute inset-0" style={{ background: "rgba(0,0,0,.5)" }} />
       <div onClick={(e) => e.stopPropagation()}
         className="drawer-panel absolute top-0 right-0 h-full w-[86%] max-w-[360px] flex flex-col border-l border-border"

@@ -3,9 +3,10 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { enTetesIA } from "@/lib/ia";
+import { API_BASE } from "@/lib/api";
 import { ReglagesIA } from "@/components/ReglagesIA";
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const BASE = API_BASE;
 
 type Msg = {
   role: "user" | "assistant";
@@ -49,6 +50,13 @@ export function QuantChat() {
     end.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
   async function ask(value?: string) {
     const q = (value ?? question).trim();
     if (q.length < 3 || loading) return;
@@ -62,6 +70,8 @@ export function QuantChat() {
         method: "POST",
         headers: { "Content-Type": "application/json", ...enTetesIA() },
         body: JSON.stringify({ question: q, scope, include_details: details }),
+        signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+          ? AbortSignal.timeout(45000) : undefined,
       });
       const d = await r.json();
       const text = d.available ? d.answer : `IA indisponible : ${d.reason ?? "erreur inconnue"}`;
@@ -108,6 +118,7 @@ export function QuantChat() {
             className="h-full w-full max-w-[480px] border-l border-border flex flex-col"
             style={{ background: "var(--bg)" }}
             role="dialog"
+            aria-modal="true"
             aria-label="Copilote quantitatif"
           >
             <header className="p-4 border-b border-border flex items-start justify-between gap-3">

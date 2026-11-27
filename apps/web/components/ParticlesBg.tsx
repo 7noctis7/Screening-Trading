@@ -48,6 +48,10 @@ export function ParticlesBg() {
     }
 
     function frame() {
+      if (document.documentElement.classList.contains("plain")) {
+        raf = 0;
+        return;
+      }
       c.clearRect(0, 0, w, h);
       const c1 = accent(), c2 = accent2();
       const LINK = 130;
