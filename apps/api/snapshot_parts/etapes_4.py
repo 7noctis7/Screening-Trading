@@ -113,6 +113,7 @@ def _sb_27(sb) -> None:
     _broker_perf, _dd, _eq_model = sb._broker_perf, sb._dd, sb._eq_model
     _live, _ndx_dates, _ndx_real = sb._live, sb._ndx_dates, sb._ndx_real
     _sp_dates, _sp_real, acmap, data = sb._sp_dates, sb._sp_real, sb.acmap, sb.data
+    _cac_dates, _cac_real, cac = sb._cac_dates, sb._cac_real, sb.cac
     init_cap, ndx, sp = sb.init_cap, sb.ndx, sb.sp
     from packages.backtest.preset_backtest import preset_equity_daily
     _cr_model = None
@@ -138,7 +139,8 @@ def _sb_27(sb) -> None:
         _live["crypto_perf"].get("curve", []) if _live["crypto_perf"].get("source") == "réel" else [],
         sp if _sp_real else [], ndx if _ndx_real else [],
         _sp_dates if _sp_real else [], _ndx_dates if _ndx_real else [],
-        bots=_courbes_bots_tiers())
+        bots=_courbes_bots_tiers(),
+        cac=cac if _cac_real else [], cac_dates=_cac_dates if _cac_real else [])
     # PORTEFEUILLE RÉEL combiné (Alpaca + Bitmart) : courbe d'equity réelle + stats → ligne cliquable
     # du dashboard (réconcilie avec les ORDRES réellement exécutés + positions réelles).
     _alp_c = _live["alpaca_perf"].get("curve", []) if _live["alpaca_perf"].get("source") == "réel" else []
