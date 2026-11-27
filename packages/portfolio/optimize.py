@@ -38,21 +38,30 @@ def min_variance_weights(cov) -> list[float]:
 
 
 def equal_risk_contribution(cov, iters: int = 500) -> list[float]:
-    """Risk parity (ERC) : chaque actif contribue également au risque (algo itératif, long-only)."""
+    """Risk parity (ERC) : chaque actif contribue également au risque (long-only).
+
+    Itération multiplicative invariante d'échelle initialisée en inverse-volatilité :
+    l'ancien pas additif fixe (`0.01 * grad`) sur covariance annualisée ne déplaçait
+    les poids que de < 0,5 % depuis 1/n en 500 itérations."""
     C = np.asarray(cov, dtype=float)
     n = C.shape[0]
     if n == 0:
         return []
     if n == 1:
         return [1.0]
-    # Régularisation de la matrice pour stabiliser le gradient itératif
-    C_reg = C + np.eye(n) * 1e-5
-    w = np.ones(n) / n
+    C_reg = C + np.eye(n) * 1e-6
+    diag = np.clip(np.diag(C_reg), 1e-12, None)
+    w = 1.0 / np.sqrt(diag)
+    w /= w.sum()
     for _ in range(iters):
-        rc = w * (C_reg @ w)                     # contributions au risque
-        target = rc.mean()
-        grad = rc - target
-        w = np.clip(w - 0.01 * grad, 1e-6, None)
+        rc = w * (C_reg @ w)
+        tot = float(rc.sum())
+        if tot <= 0 or not np.isfinite(tot):
+            return [1.0 / n] * n
+        target = tot / n
+        if float(np.max(np.abs(rc / tot - 1.0 / n))) < 1e-7:
+            break
+        w = np.clip(w * np.sqrt(target / np.clip(rc, 1e-15, None)), 1e-8, None)
         w /= w.sum()
     return w.tolist()
 
