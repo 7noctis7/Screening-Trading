@@ -262,9 +262,13 @@ def preset_latest_weights_explique(
         w = _mom_tilt_fn(A, t, w)
     w = _cap_weights_fn(w, _adaptive_cap_fn(cov, max_weight, corr_tighten))
     mkt = choisir_indice(data, dates, A, d)        # QML-009(a), panier par défaut
+    br_univ = (breadth_univers(data, _eligibles(data, lookback))
+               if os.environ.get("QUANT_BREADTH_UNIVERS") == "1" else None)
+    if br_univ is not None:
+        d.note("ampleur (univers)", f"{br_univ:.1%} de l'univers > MM200")
     gross = _exposition(A, cov, w, mkt, t, d, k_dd=k_dd,
                         dd_target=dd_target, regime_gate=regime_gate,
-                        breadth_gate=breadth_gate)
+                        breadth_gate=breadth_gate, breadth_override=br_univ)
     w = _concentrate(w * gross, min_weight)
     poids = {universe[i]: round(float(w[i]), 4)
              for i in range(len(universe)) if w[i] > 1e-4}
@@ -276,8 +280,29 @@ def preset_latest_weights_explique(
     return poids, d
 
 
+def breadth_univers(data: dict, syms: list[str], ma_window: int = 200) -> float | None:
+    """Ampleur sur TOUT l'univers éligible (fraction des titres > MM200).
+
+    Mesurer l'ampleur sur les 12 leaders momentum (`A`) donne presque toujours 1,0 par
+    construction. Avec `QUANT_BREADTH_UNIVERS=1`, on mesure l'ampleur réelle du marché."""
+    above = 0
+    total = 0
+    for s in syms:
+        bars = data.get(s)
+        if not bars or len(bars) < ma_window:
+            continue
+        cl = [float(b.close) for b in bars[-ma_window:]
+              if getattr(b, "close", None) is not None and b.close == b.close and b.close > 0]
+        if len(cl) < ma_window // 2:
+            continue
+        total += 1
+        if cl[-1] > sum(cl) / len(cl):
+            above += 1
+    return (above / total) if total >= 5 else None
+
+
 def _exposition(A, cov, w, mkt, t, d: Diag, *, k_dd, dd_target, regime_gate,
-                breadth_gate):
+                breadth_gate, breadth_override: float | None = None):
     """Exposition brute et effet de CHAQUE porte — ce qui manquait le plus."""
     tgt_vol = max(0.0, abs(dd_target)) / k_dd
     pv = float(np.sqrt(max(0.0, w @ cov @ w)))
@@ -289,7 +314,8 @@ def _exposition(A, cov, w, mkt, t, d: Diag, *, k_dd, dd_target, regime_gate,
         d.note("régime (détail)", _regime_detail_fn(mkt, t))
         gross *= rm
     if breadth_gate:
-        am = float(np.clip(_breadth_fn(A, t) / 0.5, 0.0, 1.0))
+        br = breadth_override if breadth_override is not None else _breadth_fn(A, t)
+        am = float(np.clip(br / 0.5, 0.0, 1.0))
         d.porte("ampleur", am)
         gross *= am
     if gross <= 0:

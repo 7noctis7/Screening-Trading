@@ -1,0 +1,124 @@
+"""Tests unitaires des briques All-Weather, T-Bills, hystérésis de rang, breadth univers et CSRanker ML."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+import pytest
+
+
+@dataclass
+class _Bar:
+    ts: datetime
+    close: float
+
+
+def _bars(vals: np.ndarray) -> list[_Bar]:
+    t0 = datetime(2024, 1, 1, tzinfo=UTC)
+    return [_Bar(t0 + timedelta(days=i), float(v)) for i, v in enumerate(vals)]
+
+
+def test_hysteresis_de_rang_conserve_les_detenus_dans_la_zone_tampon():
+    from packages.backtest.preset_config import momentum_rank
+
+    n = 280
+    # 10 titres ordonnés S0 (meilleur) → S9 (pire)
+    M = {f"S{i}": np.linspace(100.0, 200.0 - 8.0 * i, n) for i in range(10)}
+    # Sans hystérésis : top-3 = S0, S1, S2
+    assert momentum_rank(M, list(M), n, top_k=3) == ["S0", "S1", "S2"]
+    # Avec hystérésis exit_rank=5 : S4 (déjà détenu, rang #5 <= 5) est conservé !
+    sel = momentum_rank(M, list(M), n, top_k=3, held={"S4"}, exit_rank=5)
+    assert "S4" in sel
+    assert len(sel) == 3
+    # S8 (rang #9 > 5) sort bien
+    sel2 = momentum_rank(M, list(M), n, top_k=3, held={"S8"}, exit_rank=5)
+    assert "S8" not in sel2
+
+
+def test_poche_tbills_alloue_le_cash_inactif_opt_in():
+    from packages.portfolio.cash_tbills import appliquer_poche_tbills
+
+    # Désactivé par défaut (etf="")
+    p0, d0 = appliquer_poche_tbills({"QQQ": 0.50, "TGT": 0.05}, etf="")
+    assert d0["actif"] is False
+    assert p0 == {"QQQ": 0.50, "TGT": 0.05}
+
+    # Activé avec SGOV et tampon cash 5 % : 1.0 - 0.55 - 0.05 = 0.40 → SGOV
+    p1, d1 = appliquer_poche_tbills({"QQQ": 0.50, "TGT": 0.05}, etf="SGOV", tampon_cash=0.05)
+    assert d1["actif"] is True
+    assert p1["SGOV"] == pytest.approx(0.40)
+    assert sum(p1.values()) == pytest.approx(0.95)
+
+
+def test_all_weather_erc_filtre_mm200_et_bascule_en_refuge():
+    from packages.backtest.all_weather import poids_all_weather
+
+    rng = np.random.default_rng(7)
+    n = 260
+    # QQQ et GLD en hausse (> MM200) ; TLT en baisse (< MM200) → sa part bascule en SGOV
+    data = {
+        "QQQ": _bars(np.linspace(100.0, 150.0, n) + rng.normal(0, 1.0, n)),
+        "GLD": _bars(np.linspace(100.0, 130.0, n) + rng.normal(0, 0.4, n)),
+        "TLT": _bars(np.linspace(120.0, 85.0, n) + rng.normal(0, 0.5, n)),
+        "DBC": _bars(np.linspace(100.0, 115.0, n) + rng.normal(0, 0.6, n)),
+    }
+    poids, diag = poids_all_weather(data, cash_etf="SGOV")
+    assert diag["disponible"] is True
+    assert "TLT" in diag["classes_coupees"]
+    assert "TLT" not in poids
+    assert "QQQ" in poids and "GLD" in poids
+    assert poids.get("SGOV", 0.0) > 0.0
+    assert sum(poids.values()) == pytest.approx(1.0, abs=1e-2)
+
+
+def test_breadth_univers_mesure_fraction_au_dessus_mm200():
+    from packages.backtest.preset_weights import breadth_univers
+
+    data = {}
+    for i in range(6):
+        data[f"UP{i}"] = _bars(np.linspace(100.0, 140.0, 220))
+    for i in range(4):
+        data[f"DN{i}"] = _bars(np.linspace(140.0, 100.0, 220))
+    br = breadth_univers(data, list(data))
+    assert br == pytest.approx(0.60)
+
+
+def test_cs_ranker_features_causales_sizing_et_oos():
+    from packages.ml.ranker_cs import (
+        CSRanker,
+        evaluer_ranker_oos,
+        features_coupe,
+        tailler_par_confiance,
+    )
+
+    rng = np.random.default_rng(123)
+    n_assets, T = 20, 460
+    # Actifs avec dérives différentes (signal momentum persistant)
+    drifts = np.linspace(-0.001, 0.003, n_assets)
+    A = np.empty((n_assets, T))
+    for i in range(n_assets):
+        r = drifts[i] + rng.normal(0.0, 0.005, T)
+        A[i] = 100.0 * np.exp(np.cumsum(r))
+
+    # 1. Causalité : modifier le futur (t+1..) ne change PAS features_coupe(A, t)
+    X1, ok1 = features_coupe(A, 300)
+    A_mod = A.copy()
+    A_mod[:, 301:] *= 5.0
+    X2, ok2 = features_coupe(A_mod, 300)
+    assert np.array_equal(ok1, ok2)
+    assert np.allclose(X1, X2)
+
+    # 2. Sizing par confiance préserve la somme des poids et favorise le meilleur score
+    w_base = np.full(4, 0.25)
+    w_mod = tailler_par_confiance(w_base, np.array([0.1, 0.3, 0.7, 0.9]), amplitude=0.4)
+    assert np.isclose(w_mod.sum(), 1.0)
+    assert w_mod[3] > w_mod[0]
+
+    # 3. Walk-forward OOS purgé détecte un RankIC positif sur dérives persistantes
+    res = evaluer_ranker_oos(A, horizon=10, step=10, min_train_steps=8)
+    assert res["disponible"] is True
+    assert res["n_coupes_oos"] > 5
+    assert res["rank_ic_mean"] > 0.1
+    assert isinstance(CSRanker().predict(X1), np.ndarray)

@@ -134,9 +134,24 @@ def jeu_de_donnees(data: dict, h: int = H):
         return None
     X = np.array([r[0] for r in lignes], float)
     R, T0, T1 = (np.array([r[i] for r in lignes]) for i in (1, 2, 3))
-    if len(X) > MAX_ECHANTILLONS:               # borne le coût (tirage reproductible)
-        idx = np.random.default_rng(0).choice(len(X), MAX_ECHANTILLONS, replace=False)
-        X, R, T0, T1 = X[idx], R[idx], T0[idx], T1[idx]
+    if len(X) > MAX_ECHANTILLONS:
+        # Sous-échantillonnage par SEMAINES ENTIÈRES (jamais par lignes aléatoires) :
+        # préserve l'intégrité des coupes transversales pour `labels_relatifs`.
+        sem = T0 // 7
+        uniq, counts = np.unique(sem, return_counts=True)
+        rng = np.random.default_rng(0)
+        perm = rng.permutation(len(uniq))
+        gardees: list[int] = []
+        tot = 0
+        for p in perm:
+            if tot + int(counts[p]) > MAX_ECHANTILLONS and gardees:
+                continue
+            gardees.append(int(uniq[p]))
+            tot += int(counts[p])
+            if tot >= MAX_ECHANTILLONS:
+                break
+        mask = np.isin(sem, gardees)
+        X, R, T0, T1 = X[mask], R[mask], T0[mask], T1[mask]
     order = np.argsort(T0, kind="stable")       # tri temporel requis par la CV purgée
     return X[order], R[order], T0[order], T1[order], last
 
