@@ -417,9 +417,11 @@ export default function Dashboard() {
         // (18/09) : mêmes séries, encore d'autres teintes. Elle lit `couleurLigne`.
         const ac = d.account_compare;
         const col: Record<string, string> = new Proxy({}, { get: (_, n: string) => couleurLigne(n) });
-        const names = Object.keys(ac.series ?? {});
+        const estXiii = (n: string) => /xiii/i.test(n);
+        const names = Object.keys(ac.series ?? {}).filter((n) => !estXiii(n));
         const main = names[0]; const benchNames = names.slice(1);
         const benchmarks = Object.fromEntries(benchNames.map((n) => [n, ac.series[n]]));
+        const kpis = (ac.kpis ?? []).filter((k: any) => !estXiii(String(k?.name ?? "")));
         return (
           <section className="card p-4 overflow-x-auto">
             <h2 className="text-sm uppercase tracking-wide text-muted mb-1">Mes comptes réels face aux indices <span className="text-[11px] normal-case">· tout le monde part de 100 · {ac.window?.[0]} → {ac.window?.[1]}</span></h2>
@@ -428,7 +430,7 @@ export default function Dashboard() {
               <thead className="text-muted text-xs"><tr><th className="text-left font-normal">Ligne comparée</th>
                 <th className="text-right font-normal">Gain total</th><th className="text-right font-normal" title="Gain moyen par an.">Gain / an</th>
                 <th className="text-right font-normal" title="Combien de gain pour chaque unité de secousses subies.">Gain / risque</th><th className="text-right font-normal" title="La pire chute depuis un sommet.">Pire baisse</th></tr></thead>
-              <tbody className="mono">{(ac.kpis ?? []).map((k: any) => (
+              <tbody className="mono">{kpis.map((k: any) => (
                 <tr key={k.name} className="border-t border-border">
                   <td className="py-1.5 font-sans" style={{ color: col[k.name] ?? "#9aa1ab" }}>{k.name}</td>
                   <td className="text-right">{(k.return * 100).toFixed(1)}%</td>

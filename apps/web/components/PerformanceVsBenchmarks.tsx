@@ -37,14 +37,22 @@ export function PerformanceVsBenchmarks() {
     );
   }
 
-  const perfs = data.performances ?? {};
+  const estXiii = (nom: string) => /xiii/i.test(nom);
+  const perfs = Object.fromEntries(
+    Object.entries(data.performances ?? {}).filter(([nom]) => !estXiii(nom)),
+  ) as Record<string, any>;
+  const benchmarks = Object.fromEntries(
+    Object.entries(data.benchmarks ?? {}).filter(([nom]) => !estXiii(nom)),
+  ) as Record<string, any>;
+  const botsDepuis = Object.entries((data.bots_depuis ?? {}) as Record<string, string>)
+    .filter(([nom]) => !estXiii(nom));
   const pf = perfs["Portefeuille"];
   const lignes = Object.keys(perfs);
 
   return (
     <div className="flex flex-col gap-3">
       <EquityChart
-        series={data.serie} benchmarks={data.benchmarks} height={300} periodes
+        series={data.serie} benchmarks={benchmarks} height={300} periodes
         win={win} onWin={setWin} syncId="perf-positions"
         title={`Portefeuille vs références — depuis le ${data.depuis} (montants en $)`}
       />
@@ -97,7 +105,7 @@ export function PerformanceVsBenchmarks() {
             portefeuille : {data.ecartees.join(", ")}. Ces références ne sont pas simulées.
           </p>
         )}
-        {Object.entries((data.bots_depuis ?? {}) as Record<string, string>).map(([nom, du]) => (
+        {botsDepuis.map(([nom, du]) => (
           <p key={nom} className="text-[11px] text-muted2 mt-1">
             {nom} : autre robot, suivi depuis le {du} seulement. Sa ligne part de la valeur du
             portefeuille ce jour-là — même somme, placée chez lui — et compare donc les gains
