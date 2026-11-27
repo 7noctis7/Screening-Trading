@@ -527,6 +527,13 @@ def _realise(_real: dict) -> dict:
         return {"disponible": False, "motif": str(e)[:80]}
 
 
+@app.get("/api/execution_status")
+def execution_status() -> dict:
+    """Cockpit d'exécution temps réel : marché NYSE, cadence, 5 garde-fous, poches et secteurs."""
+    from apps.api.execution_status import construire_execution_status
+    return construire_execution_status(_snap())
+
+
 @app.get("/api/positions")
 def positions() -> dict:
     from packages.execution.live_guards import etat_courant

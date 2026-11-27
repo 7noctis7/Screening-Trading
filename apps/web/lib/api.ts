@@ -169,6 +169,7 @@ export const useTicker = () => q("ticker", "/api/ticker", 600000);
 export const useFailures = () => q("failures", "/api/failures", 600000);
 export const usePortfolio = () => q("portfolio", "/api/portfolio");
 export const usePositions = () => q("positions", "/api/positions");
+export const useExecutionStatus = () => q("execution_status", "/api/execution_status", 30000);
 // PORTEFEUILLE LU CHEZ LE COURTIER, pas dans le snapshot. Les 15 min du bandeau « LIVE »
 // sont la période de reconstruction du snapshot, qui recalcule aussi tout le screening —
 // or celui-ci lit des barres QUOTIDIENNES et ne bougerait pas d'un chiffre. Cette route

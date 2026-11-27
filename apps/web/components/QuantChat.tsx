@@ -115,7 +115,7 @@ export function QuantChat() {
           style={{ background: "rgba(0,0,0,.38)" }}
         >
           <section
-            className="h-full w-full max-w-[480px] border-l border-border flex flex-col"
+            className="h-full w-full max-w-[480px] border-l border-border flex flex-col animate-slide-in-right"
             style={{ background: "var(--bg)" }}
             role="dialog"
             aria-modal="true"

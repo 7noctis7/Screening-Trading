@@ -35,25 +35,42 @@ export function MetricCard({ label, value, tone, hero, delta, explication, terme
   );
 }
 
-// Anime la 1ʳᵉ valeur numérique trouvée dans la chaîne (ex. "+12.3%" → 0…12.3), garde le reste.
-function useCountUp(value: string, dur = 650): string {
+// Anime de l'ANCIENNE valeur vers la NOUVELLE (évite le saut à 0 à chaque refresh 15 s)
+// et préserve les séparateurs de milliers (« 92 798 $ ») ainsi que le préfixe/suffixe.
+function useCountUp(value: string, dur = 480): string {
   const [out, setOut] = useState(value);
+  const prevRef = useRef<number | null>(null);
   const raf = useRef(0);
   useEffect(() => {
-    const m = value.match(/-?\d+(?:[.,]\d+)?/);
+    const m = value.match(/-?\d[\d\s\u00a0\u202f]*(?:[.,]\d+)?/);
     const reduced = typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!m || reduced) { setOut(value); return; }
-    const raw = m[0].replace(",", ".");
-    const target = parseFloat(raw);
-    const decimals = (raw.split(".")[1] || "").length;
-    const pre = value.slice(0, m.index), post = value.slice((m.index ?? 0) + m[0].length);
+    const matched = m[0];
+    const hasSpace = /[\s\u00a0\u202f]/.test(matched);
+    const hasComma = matched.includes(",");
+    const cleaned = matched.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".");
+    const target = parseFloat(cleaned);
+    if (!Number.isFinite(target)) { setOut(value); return; }
+    const decimals = (cleaned.split(".")[1] || "").length;
+    const pre = value.slice(0, m.index), post = value.slice((m.index ?? 0) + matched.length);
+    const from = prevRef.current ?? 0;
+    prevRef.current = target;
+    if (Math.abs(target - from) < 1e-9) { setOut(value); return; }
+    const fmt = (n: number) => {
+      if (hasSpace) {
+        return n.toLocaleString("fr-FR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+      }
+      const s = n.toFixed(decimals);
+      return hasComma ? s.replace(".", ",") : s;
+    };
     const t0 = performance.now();
     const tick = (now: number) => {
       const k = Math.min(1, (now - t0) / dur);
-      const e = 1 - Math.pow(1 - k, 3);                 // ease-out cubic
-      setOut(`${pre}${(target * e).toFixed(decimals)}${post}`);
+      const e = 1 - Math.pow(1 - k, 3);
+      setOut(`${pre}${fmt(from + (target - from) * e)}${post}`);
       if (k < 1) raf.current = requestAnimationFrame(tick);
+      else setOut(value);
     };
     raf.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf.current);

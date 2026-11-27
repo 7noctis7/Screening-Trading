@@ -46,7 +46,7 @@ export function CommandPalette() {
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-[18vh] px-4"
       role="dialog" aria-modal="true" aria-label="Palette de commandes"
       style={{ background: "rgba(0,0,0,.5)" }} onClick={() => setOpen(false)}>
-      <div className="w-full max-w-lg card overflow-hidden" onClick={(e) => e.stopPropagation()}
+      <div className="w-full max-w-lg card overflow-hidden animate-scale-in" onClick={(e) => e.stopPropagation()}
         style={{ boxShadow: "var(--shadow)" }}>
         <input ref={inputRef} value={q}
           onChange={(e) => { setQ(e.target.value); setI(0); }}
