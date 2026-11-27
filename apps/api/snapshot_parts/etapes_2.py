@@ -319,6 +319,7 @@ def _sb_15(sb) -> None:
             except ValueError:
                 pass
     _qqq_pct, _mc_pct, _sm_pct = _spec.get("qqq", 0.0), _spec.get("megacap", 0.0), _spec.get("sector_mom", 0.0)
+    _aw_pct = _spec.get("all_weather", 0.0)
     # market caps (sidecar) → pondération « comme un vrai indice »
     _mktcaps = {}
     try:
@@ -326,7 +327,7 @@ def _sb_15(sb) -> None:
         _mktcaps = load_market_caps()
     except Exception:  # noqa: BLE001
         pass
-    sb._crypto_weights, sb._mc_pct, sb._mktcaps = _crypto_weights, _mc_pct, _mktcaps
+    sb._aw_pct, sb._crypto_weights, sb._mc_pct, sb._mktcaps = _aw_pct, _crypto_weights, _mc_pct, _mktcaps
     sb._pe, sb._qqq_pct, sb._sm_pct = _pe, _qqq_pct, _sm_pct
 
 
@@ -371,6 +372,14 @@ def _sb_16(sb) -> None:
             _sm_holds, _sm_secs = _sm.get("current_holdings", []), _sm.get("current_sectors", [])
     except Exception:  # noqa: BLE001
         pass
+    _aw_curve, _aw_w, _aw_diag = [], {}, {}
+    if getattr(sb, "_aw_pct", 0.0) > 0:
+        from packages.backtest.all_weather import all_weather_equity_daily
+        _aw = all_weather_equity_daily(_tradeable_data, init_cap=init_cap)
+        if _aw.get("available"):
+            _aw_curve, _aw_w, _aw_diag = _aw["equity"], _aw["current_weights"], _aw["diag"]
+            _core_dates["all_weather"] = _aw["dates"]
+    sb._aw_curve, sb._aw_w, sb._aw_diag = _aw_curve, _aw_w, _aw_diag
     sb._core_dates, sb._mc_curve, sb._mc_real = _core_dates, _mc_curve, _mc_real
     sb._mc_top, sb._mc_w, sb._mc_weighting = _mc_top, _mc_w, _mc_weighting
     sb._qqq_closes, sb._qqq_dates, sb._qqq_real = _qqq_closes, _qqq_dates, _qqq_real

@@ -22,10 +22,14 @@ def _sb_17(sb) -> None:
     _mktcaps, _pe, _qqq_closes = sb._mktcaps, sb._pe, sb._qqq_closes
     _qqq_pct, _qqq_real, _sm_curve = sb._qqq_pct, sb._qqq_real, sb._sm_curve
     _sm_pct = sb._sm_pct
+    _aw_pct, _aw_curve = getattr(sb, "_aw_pct", 0.0), getattr(sb, "_aw_curve", [])
     _index_core_info = {"enabled": False, "core_pct": 0.0, "symbol": "QQQ+TOP10",
                         "core_type": "multi",
-                        "spec": {"qqq": _qqq_pct, "megacap": _mc_pct, "sector_mom": _sm_pct},
+                        "spec": {"qqq": _qqq_pct, "megacap": _mc_pct, "sector_mom": _sm_pct,
+                                 "all_weather": _aw_pct},
                         "core_holdings": _mc_top, "core_weights": _mc_w,
+                        "all_weather_weights": getattr(sb, "_aw_w", {}),
+                        "all_weather_diag": getattr(sb, "_aw_diag", {}),
                         "mc_weighting": _mc_weighting, "mktcap_real": bool(_mktcaps),
                         "qqq_is_real": bool(_qqq_real), "mc_is_real": bool(_mc_real)}
     _preset_pure = list(_pe.get("equity", []))           # courbe preset PURE (avant mélange) → sweep
@@ -37,6 +41,8 @@ def _sb_17(sb) -> None:
         _cores.append((_mc_curve, _mc_pct, "megacap"))
     if _sm_pct > 0 and _sm_curve and len(_sm_curve) > 60:
         _cores.append((_sm_curve, _sm_pct, "sector_mom"))
+    if _aw_pct > 0 and _aw_curve and len(_aw_curve) > 60:
+        _cores.append((_aw_curve, _aw_pct, "all_weather"))
     _total_core = sum(w for _, w, _ in _cores)
     sb._cores, sb._index_core_info = _cores, _index_core_info
     sb._preset_pure, sb._preset_pure_dates = _preset_pure, _preset_pure_dates
@@ -72,6 +78,11 @@ def _sb_18(sb) -> None:
                 _per = _sm_pct / len(_sm_holds)
                 for _s in _sm_holds:
                     _preset_weights[_s] = _preset_weights.get(_s, 0.0) + _per
+            _aw_pct, _aw_w = getattr(sb, "_aw_pct", 0.0), getattr(sb, "_aw_w", {})
+            if _aw_pct > 0 and _aw_w:                     # cœur All-Weather ERC + MM200 → SGOV
+                for _s, _wi in _aw_w.items():
+                    _preset_weights[_s] = _preset_weights.get(_s, 0.0) + _aw_pct * float(_wi)
+                    sb.acmap.setdefault(_s, "etf")
             _index_core_info.update({"enabled": True, "core_pct": round(_total_core, 2),
                                      "components": [{"kind": k, "pct": w} for _, w, k in _cores],
                                      "base_stats": _base_stats,
