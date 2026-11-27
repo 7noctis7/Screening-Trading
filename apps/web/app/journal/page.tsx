@@ -2,9 +2,12 @@
 // Journal des round-trips RÉELS (paper) — le « proof of work » du RDV 2026-08-06 :
 // chaque aller-retour avec prix de décision, fill, PnL, MFE/MAE. Expectancy GATÉE
 // (UNCALIBRATED sous 20 trades fermés) — on n'affiche jamais une stat inventée.
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useJournal } from "@/lib/api";
 import { MetricCard } from "@/components/MetricCard";
+import { JournalCharts } from "@/components/JournalCharts";
+import { QueryError } from "@/components/QueryError";
 import { SortableTable, type Col } from "@/components/SortableTable";
 import { PageSkeleton, EmptyState } from "@/components/ui";
 
@@ -12,18 +15,13 @@ const usd = (x?: number | null) => (x == null ? "—" : `$${x.toLocaleString("fr
 const pct = (x?: number | null) => (x == null ? "—" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(2)}%`);
 
 export default function Journal() {
-  const { data } = useJournal();
-  // LES DEUX PÉRIMÈTRES, ET C'EST L'UTILISATEUR QUI CHOISIT (réconciliation du 21/09).
-  //
-  // Deux questions coexistaient sans jamais se croiser : « qu'a fait mon ROBOT » et
-  // « qu'a fait ce COMPTE ». Chacune avait son implémentation, et chacune effaçait
-  // l'autre. Elles ne se départagent pas — elles s'affichent, et l'écart entre les deux
-  // est précisément ce qu'il faut regarder : il vaut l'import historique.
-  //
-  // Le périmètre ROBOT reste le défaut, parce que tous les taux et espérances de cette
-  // page s'y rapportent. Basculer sur le compte entier AJOUTE la colonne « Origine » :
-  // sans elle, les deux populations se mélangeraient sans qu'on puisse les distinguer.
+  const { data, isError, error, refetch } = useJournal();
   const [tout, setTout] = useState(false);
+  useEffect(() => {
+    document.documentElement.classList.add("plain");
+    return () => document.documentElement.classList.remove("plain");
+  }, []);
+  if (isError && !data) return <QueryError error={error} onRetry={() => refetch()} quoi="le journal des trades" />;
   if (!data) return <PageSkeleton />;
   // CE QUE CETTE TABLE CONTIENT, ET C'EST UNE DÉFINITION, PAS UN FILTRE. Les
   // aller-retours que le ROBOT a pris et qui ont été réellement OUVERTS PUIS CLÔTURÉS.
@@ -86,10 +84,19 @@ export default function Journal() {
   ];
 
   return (
-    <main className="max-w-5xl mx-auto p-6 space-y-4">
-      <h1 className="text-xl font-semibold tracking-tight">Journal des round-trips
-        <span className="ml-2 text-xs font-normal px-2 py-0.5 rounded-full align-middle"
-          style={{ background: "color-mix(in srgb, #22c55e 16%, transparent)", color: "#22c55e" }}>RÉEL · paper</span></h1>
+    <main className="max-w-6xl mx-auto p-5 sm:p-6 space-y-4 animate-fade-up">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="text-xl font-semibold tracking-tight">Journal</h1>
+          <span className="text-xs px-2.5 py-0.5 rounded-full"
+            style={{ background: "color-mix(in srgb, #22c55e 16%, transparent)", color: "#22c55e" }}>
+            RÉEL · paper
+          </span>
+        </div>
+        <Link href="/positions" className="text-xs text-accent hover:underline">
+          Performance réelle du compte →
+        </Link>
+      </header>
       {/* CE QUE CETTE PAGE N'EST PAS, dit AVANT les chiffres et en une ligne (18/09).
           Trois paragraphes d'avertissement précédaient les cartes : personne ne les
           lisait, et la question « 331 trades à +0,23 $, comment j'arrive à +1 129 $ ? »
@@ -143,6 +150,7 @@ export default function Journal() {
             <MetricCard label="Win rate" value={st.win_rate != null ? `${(st.win_rate * 100).toFixed(0)}%` : "UNCALIBRATED"} />
             <MetricCard label="Expectancy / trade" value={st.expectancy != null ? usd(st.expectancy) : "UNCALIBRATED"} />
           </section>
+          <JournalCharts rows={rows} />
           {st.status && <p className="text-muted2 text-xs">⚠️ {st.status} — les stats agrégées n'apparaissent qu'avec un échantillon suffisant (jamais de chiffre inventé).</p>}
           {st.honnete && (st.honnete.n_ouverts ?? 0) > 0 && (
             <section className="card p-3 text-xs space-y-1">
