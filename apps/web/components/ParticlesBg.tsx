@@ -1,17 +1,18 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 
-/* Réseau de points animés (« data-mesh ») en arrière-plan. DÉFÉRENCE (vision Apple) : très discret,
-   DESKTOP uniquement (≥ 1024px) et coupé sous prefers-reduced-motion → la donnée reste la star,
-   60 fps préservés, batterie mobile épargnée. N'intercepte aucun clic. */
+/* Réseau de points animés : réservé à la page d'accueil (/) pour garder toutes les
+   vues d'analyse et dashboards 100 % sobres, lisibles et 0 % GPU. */
 export function ParticlesBg() {
+  const path = usePathname();
   const ref = useRef<HTMLCanvasElement | null>(null);
   const [show, setShow] = useState(false);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setShow(!reduced && window.innerWidth >= 1024);   // jamais en mobile/tablette ni reduce-motion
-  }, []);
+    setShow(path === "/" && !reduced && window.innerWidth >= 1024);
+  }, [path]);
 
   useEffect(() => {
     if (!show) return;
