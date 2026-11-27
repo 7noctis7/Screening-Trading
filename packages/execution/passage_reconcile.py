@@ -192,11 +192,12 @@ def _portail(p: Passage, c: Compte, ln: Ligne, intention, ac: str):
             p.alert_engine.emit(Alert("risk", Severity.WARNING,
                 f"Ordre {ln.bsym} refusé par le portail de risque : {v.motif}"))
         return None
+    demande = intention.montant
     if v.reduit:
         dire(ln.tag + f"  ⚠️  {v.motif}")
         intention = replace(intention, montant=v.montant)
     if not p.dry:
-        dire("  " + ligne_journal(ln.bsym, intention.action, v.montant, v))
+        dire("  " + ligne_journal(ln.bsym, intention.action, demande, v))
     return intention
 
 
@@ -226,6 +227,8 @@ def _apercu(p: Passage, c: Compte, ln: Ligne, intention) -> None:
                    else -intention.montant)
         if intention.action == "acheter" and ln.detenu <= 0:
             c.npos += 1
+        elif intention.action == "solder" and ln.detenu > 0:
+            c.npos = max(0, c.npos - 1)
 
 
 from packages.execution.passage_envoi import (  # noqa: E402 — étape suivante

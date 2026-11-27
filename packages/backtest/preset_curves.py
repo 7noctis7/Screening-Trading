@@ -76,13 +76,15 @@ def _rendement_du_jour(A: np.ndarray, w: np.ndarray, t: int) -> float:
     supposerait que la part manquante fait 0 % ce jour-là — un rendement inventé, pas
     une absence."""
     valides = np.isfinite(A[:, t]) & np.isfinite(A[:, t + 1]) & (A[:, t] > 0)
+    investi = float(np.where(np.isfinite(w), w, 0.0).sum())
     poids = np.where(valides, w, 0.0)
     total = float(poids.sum())
-    if total <= 0:
+    if total <= 0 or investi <= 0:
         return 0.0
     base = np.where(valides, A[:, t], 1.0)
     variation = np.where(valides, A[:, t + 1] / base - 1.0, 0.0)
-    return float((poids / total * variation).sum())
+    # Renormalise UNIQUEMENT sur les lignes cotées tout en préservant la poche cash (1 - investi).
+    return float((poids * (investi / total) * variation).sum())
 
 
 def preset_equity_daily(data: dict, quality: dict | None = None,
