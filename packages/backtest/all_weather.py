@@ -104,3 +104,73 @@ def poids_all_weather(
         "refuge": refuge_utilise,
     }
     return poids, diag
+
+
+def all_weather_equity_daily(
+    data: dict,
+    *,
+    init_cap: float = 10_000.0,
+    lookback: int = 120,
+    ma_window: int = 200,
+    rebal_every: int = 21,
+    cash_etf: str | None = "SGOV",
+    classes: tuple[tuple[str, tuple[str, ...]], ...] = CLASSES_DEFAUT,
+) -> dict[str, Any]:
+    """Backtest causal quotidien du cœur All-Weather adaptatif (ERC + MM200 → refuge)."""
+    min_b = max(lookback + 2, ma_window)
+    syms: list[str] = []
+    for _, cands in classes:
+        s = _choisir_symbole(data, cands, min_b)
+        if s and s not in syms:
+            syms.append(s)
+    if len(syms) < 2:
+        return {"available": False, "motif": "moins de 2 classes All-Weather disponibles"}
+
+    noms, dates, A = aligner_sans_trous(data, syms, len(syms))
+    if len(noms) < 2 or A.shape[1] <= min_b:
+        return {"available": False, "motif": "historique commun insuffisant"}
+
+    # Rendements journaliers du refuge réel si présent dans `data` (sinon 0 % conservateur).
+    refuge_r = np.zeros(A.shape[1], dtype=float)
+    if cash_etf and data.get(cash_etf):
+        rb_map = {b.ts.isoformat()[:10]: float(b.close) for b in data[cash_etf]
+                  if getattr(b, "close", None) and b.close > 0}
+        prev_px = None
+        for idx, d in enumerate(dates):
+            px = rb_map.get(d[:10])
+            if px and prev_px and prev_px > 0:
+                refuge_r[idx] = px / prev_px - 1.0
+            if px:
+                prev_px = px
+
+    rets = A[:, 1:] / A[:, :-1] - 1.0
+    n, T = A.shape
+    w_cur = np.zeros(n, dtype=float)
+    w_ref = 1.0
+    eq = [float(init_cap)]
+    eq_dates = [dates[min_b - 1]]
+    step = max(1, int(rebal_every))
+
+    for t in range(min_b - 1, T - 1):
+        if (t - (min_b - 1)) % step == 0:
+            win = rets[:, max(0, t - lookback) : t]
+            cov, _, _ = cov_for_step(win, denoise=False)
+            w_erc = np.asarray(equal_risk_contribution(cov), float)
+            ma = np.mean(A[:, t - ma_window + 1 : t + 1], axis=1)
+            actif = A[:, t] > ma
+            w_cur = np.where(actif, w_erc, 0.0)
+            w_ref = float(max(0.0, 1.0 - w_cur.sum()))
+        r_jour = float(np.dot(w_cur, rets[:, t])) + w_ref * float(refuge_r[t + 1])
+        eq.append(round(eq[-1] * (1.0 + r_jour), 4))
+        eq_dates.append(dates[t + 1])
+
+    cur_w, cur_diag = poids_all_weather(
+        data, lookback=lookback, ma_window=ma_window, cash_etf=cash_etf, classes=classes
+    )
+    return {
+        "available": True,
+        "dates": eq_dates,
+        "equity": eq,
+        "current_weights": cur_w,
+        "diag": cur_diag,
+    }

@@ -264,6 +264,8 @@ index-core:          ## sweep cœur(s) + preset (QQQ / top-10 méga-caps) sur la
 	$(PYTHON) scripts/index_core_sweep.py $(ARGS)
 coeur-multi:         ## cœur multi-actifs (QQQ+TLT+GLD) contre le cœur QQQ, règle écrite d'avance
 	$(PYTHON) scripts/coeur_multi_actifs_lab.py $(ARGS)
+all-weather-eval:    ## évalue le cœur All-Weather adaptatif et CSRanker ML sur données réelles
+	$(PYTHON) scripts/evaluer_all_weather_ml.py $(ARGS)
 diag-coeur-qqq:      ## le cœur QQQ de prod est-il l'ETF ou un indice non achetable ?
 	$(PYTHON) scripts/diag_coeur_qqq.py $(ARGS)
 index-core-stress:   ## stress-test BEAR : perte du portefeuille par ratio QQQ pendant les krachs

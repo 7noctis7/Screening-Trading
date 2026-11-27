@@ -194,3 +194,60 @@ def evaluer_ranker_oos(
         "rank_ic_mean": round(mean_ic, 4),
         "t_stat": round(t_stat, 2),
     }
+
+
+def moduler_poids_par_ranker(
+    A: np.ndarray,
+    w_base: np.ndarray,
+    *,
+    amplitude: float = 0.35,
+    horizon: int = 10,
+    step: int = 10,
+    min_train_steps: int = 10,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Auto-gating causal : module `w_base` via `CSRanker` uniquement si RankIC OOS > 0."""
+    w = np.asarray(w_base, dtype=float)
+    if A.ndim != 2 or A.shape[0] < 5 or A.shape[1] < 260 + horizon or len(w) != A.shape[0]:
+        return w, {"actif": False, "motif": "panel insuffisant"}
+
+    oos = evaluer_ranker_oos(A, horizon=horizon, step=step, min_train_steps=min_train_steps)
+    if not oos.get("disponible") or float(oos.get("rank_ic_mean", 0.0)) <= 0.0:
+        return w, {
+            "actif": False,
+            "motif": "RankIC OOS <= 0 (garde-fou actif)",
+            "rank_ic_oos": oos.get("rank_ic_mean"),
+            "t_stat": oos.get("t_stat"),
+        }
+
+    T = A.shape[1]
+    X_list: list[np.ndarray] = []
+    y_list: list[np.ndarray] = []
+    groups: list[int] = []
+    for t in range(252, T - horizon, max(1, step)):
+        Xt, ok = features_coupe(A, t)
+        fut = np.where(ok & np.isfinite(A[:, t + horizon]) & (A[:, t] > 0),
+                       A[:, t + horizon] / np.where(A[:, t] > 0, A[:, t], 1.0) - 1.0, np.nan)
+        ok2 = ok & np.isfinite(fut)
+        if int(ok2.sum()) >= 5:
+            X_list.append(Xt[ok2])
+            y_list.append(cs_rank(fut[ok2]))
+            groups.append(int(ok2.sum()))
+
+    if not X_list:
+        return w, {"actif": False, "motif": "aucune coupe d'entraînement"}
+
+    rk = CSRanker().fit(np.vstack(X_list), np.concatenate(y_list), groups)
+    X_now, ok_now = features_coupe(A, T - 1)
+    if int(ok_now.sum()) < 3:
+        return w, {"actif": False, "motif": "coupe courante invalide"}
+
+    scores = np.where(ok_now, rk.predict(X_now), np.nan)
+    w_mod = tailler_par_confiance(w, scores, amplitude=amplitude)
+    return w_mod, {
+        "actif": True,
+        "backend": rk.backend,
+        "rank_ic_oos": oos["rank_ic_mean"],
+        "t_stat": oos["t_stat"],
+        "n_coupes_oos": oos["n_coupes_oos"],
+        "amplitude": amplitude,
+    }

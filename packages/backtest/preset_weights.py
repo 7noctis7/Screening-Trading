@@ -260,6 +260,10 @@ def preset_latest_weights_explique(
     w = _erc_blackout(A, cov, t, blackout_move, min_names)
     if mom_tilt:
         w = _mom_tilt_fn(A, t, w)
+    if os.environ.get("QUANT_ML_RANKER") == "1":
+        from packages.ml.ranker_cs import moduler_poids_par_ranker
+        w, _rk_diag = moduler_poids_par_ranker(A, w)
+        d.note("ML ranker CS", f"actif={_rk_diag.get('actif')} · IC={_rk_diag.get('rank_ic_oos')}")
     w = _cap_weights_fn(w, _adaptive_cap_fn(cov, max_weight, corr_tighten))
     mkt = choisir_indice(data, dates, A, d)        # QML-009(a), panier par défaut
     br_univ = (breadth_univers(data, _eligibles(data, lookback))

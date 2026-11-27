@@ -122,3 +122,30 @@ def test_cs_ranker_features_causales_sizing_et_oos():
     assert res["n_coupes_oos"] > 5
     assert res["rank_ic_mean"] > 0.1
     assert isinstance(CSRanker().predict(X1), np.ndarray)
+
+    # 4. Auto-gating : module les poids si RankIC OOS > 0, préserve la somme
+    from packages.ml.ranker_cs import moduler_poids_par_ranker
+    w0 = np.full(n_assets, 1.0 / n_assets)
+    w_mod2, diag_rk = moduler_poids_par_ranker(A, w0, amplitude=0.35, min_train_steps=8)
+    assert diag_rk["actif"] is True
+    assert np.isclose(w_mod2.sum(), 1.0)
+    assert w_mod2[-1] > w_mod2[0]
+
+
+def test_all_weather_equity_daily_causal():
+    from packages.backtest.all_weather import all_weather_equity_daily
+
+    rng = np.random.default_rng(7)
+    n = 260
+    data = {
+        "QQQ": _bars(100.0 * np.exp(np.cumsum(0.001 + rng.normal(0, 0.008, n)))),
+        "GLD": _bars(100.0 * np.exp(np.cumsum(0.0005 + rng.normal(0, 0.005, n)))),
+        "TLT": _bars(100.0 * np.exp(np.cumsum(-0.001 + rng.normal(0, 0.006, n)))),
+        "DBC": _bars(100.0 * np.exp(np.cumsum(0.0002 + rng.normal(0, 0.007, n)))),
+        "SGOV": _bars(np.linspace(100.0, 104.0, n)),
+    }
+    res = all_weather_equity_daily(data, init_cap=10_000.0, lookback=60, ma_window=100, rebal_every=21)
+    assert res["available"] is True
+    assert len(res["equity"]) == len(res["dates"]) > 100
+    assert res["equity"][0] == pytest.approx(10_000.0)
+    assert sum(res["current_weights"].values()) == pytest.approx(1.0, abs=1e-2)
