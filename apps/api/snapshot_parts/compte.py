@@ -34,18 +34,18 @@ def _courbes_bots_tiers() -> dict[str, list]:
 
 def _account_compare(alp_curve: list, cr_curve: list, sp: list, ndx: list,
                      sp_dates: list[str], ndx_dates: list[str],
-                     bots: dict[str, list] | None = None) -> dict:
-    """Compare les comptes RÉELS (Alpaca, Crypto/Bitmart) vs S&P 500 / Nasdaq 100, rebasés à 100 sur
-    la fenêtre où des données réelles existent. Courbes réelles courtes au début (compte récent).
-
-    `bots` : {nom: courbe} des bots TIERS (`packages/execution/bots_tiers`) — une ligne
-    de comparaison de plus, au même titre qu'un indice, jamais ajoutée aux comptes."""
+                     bots: dict[str, list] | None = None,
+                     cac: list | None = None,
+                     cac_dates: list[str] | None = None) -> dict:
+    """Compare les comptes RÉELS (Alpaca, Crypto/Bitmart) vs S&P 500 / Nasdaq 100 / CAC 40,
+    rebasés à 100 sur la fenêtre où des données réelles existent."""
     import numpy as np
 
     def by_date(px, dates):
         return {str(d)[:10]: float(v) for d, v in zip(dates, px)}
 
     spd, ndxd = by_date(sp, sp_dates), by_date(ndx, ndx_dates)
+    cacd = by_date(cac or [], cac_dates or [])
     reals = {}
     if len(alp_curve) >= 2:
         reals["Alpaca (réel)"] = {str(p["t"])[:10]: p["v"] for p in alp_curve}
@@ -83,7 +83,7 @@ def _account_compare(alp_curve: list, cr_curve: list, sp: list, ndx: list,
         return [{"t": d, "v": round(100 * v / base, 2)} for d, v in out], stats([v for _, v in out])
 
     series, kpis = {}, []
-    for name, dmap in list(reals.items()) + [("S&P 500", spd), ("Nasdaq 100", ndxd)]:
+    for name, dmap in list(reals.items()) + [("S&P 500", spd), ("Nasdaq 100", ndxd), ("CAC 40", cacd)]:
         b = build(dmap)
         if b:
             series[name], st = b

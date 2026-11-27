@@ -156,7 +156,7 @@ export default function Dashboard() {
                 </h2>
                 <span className="text-[11px] mono text-muted2">{ac.window?.[0]} → {ac.window?.[1]}</span>
               </div>
-              <EquityChart series={ac.series[acMain]} benchmarks={acBench} height={240} />
+              <EquityChart series={ac.series[acMain]} benchmarks={acBench} height={240} title="Compte réel vs indices — base 100" />
               <table className="w-full text-xs">
                 <thead className="text-muted">
                   <tr>
