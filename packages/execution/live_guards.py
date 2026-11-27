@@ -167,12 +167,15 @@ def _dd_limit_depuis_yaml(path: Path | None = None) -> float:
 def resolve_intraday_dd_limit() -> float:
     """Seuil kill-switch DD : `QUANT_INTRADAY_DD` override si set/non vide, sinon YAML.
 
-    Valeur ENV = fraction de peak-drawdown (négative, ex. −0.15). Défaut sans ENV =
-    `config/risk.yaml` `max_drawdown_pct` mappé en négatif (0.15 → −0.15)."""
+    Normalisé en fraction NÉGATIVE (ex. `0.15` ou `-0.15` → `-0.15`) comme
+    `_dd_limit_depuis_yaml()` : une valeur positive dans `.env` faisait `dd <= +0.15`
+    toujours vrai et verrouillait définitivement les achats."""
     raw = os.environ.get("QUANT_INTRADAY_DD")
     if raw is not None and str(raw).strip() != "":
         try:
-            return float(raw)
+            v = float(raw)
+            if v == v and v != 0.0:
+                return -abs(v)
         except (TypeError, ValueError):
             pass
     return _dd_limit_depuis_yaml()
@@ -314,8 +317,12 @@ def dd_kill_switch(total_equity: float, bus, alert_engine,
         dates, curve = _serie(cles)
         if total_equity > 0:
             from datetime import UTC, datetime
-            dates.append(datetime.now(UTC).date().isoformat())
-            curve.append(total_equity)
+            today = datetime.now(UTC).date().isoformat()
+            if dates and str(dates[-1])[:10] == today:
+                curve[-1] = float(total_equity)
+            else:
+                dates.append(today)
+                curve.append(float(total_equity))
         out = etat_kill_switch(curve, limit, resolve_dd_window(), dates)
         if not out.get("available"):
             noter(observateur, KILL_DD, etat=UNCALIBRATED, motif="historique_insuffisant")

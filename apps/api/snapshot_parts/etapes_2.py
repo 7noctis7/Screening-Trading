@@ -94,6 +94,9 @@ def _sb_10(sb) -> None:
     recommended["dd_target_tail_adjusted"] = round(_dd_eff, 4)
     recommended["tail_ratio"] = round(_tail, 3) if _tail else None
     # ticket #7 : edge gate — sans edge OOS prouvé (DSR/AUC), les signaux ne pilotent PAS l'allocation
+    # Calculer PSR/DSR AVANT de lire rm["dsr"] (auparavant calculé uniquement dans _sb_11 → toujours 0).
+    if "dsr" not in rm:
+        rm.update(_psr_dsr(rets, _essais_de_recherche()))
     _edge_proven = bool(ml.get("edge_ok")) and (rm.get("dsr", 0.0) or 0.0) >= 0.90
     recommended["edge_proven"] = _edge_proven
     recommended["edge_note"] = ("Edge OOS prouvé : les signaux peuvent incliner l'allocation."

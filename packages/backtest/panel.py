@@ -62,12 +62,33 @@ def _grille_des_vivants(par_sym: dict, couverture: float, min_noms: int) -> list
     couverture se mesurait sur TOUS les titres de l'échantillon : une introduction future
     abaissait la couverture du passé et effaçait des années de grille (2015 → 2019 mesuré
     le 25/09, mêmes rendements passés). Mesurée parmi les vivants, la grille des dates ≤ T
-    ne dépend plus de ce qui arrive après T. Au moins `min_noms` vivants par date."""
+    ne dépend plus de ce qui arrive après T. Au moins `min_noms` vivants par date.
+
+    Protection week-end / férié (crypto 24/7 vs actions 5j/7) : sur un panel multi-mois
+    (> 30 j), une série dont la dernière barre précède d'au plus 5 jours calendaires la
+    dernière date du panel n'est pas radiée — elle est simplement en fermeture de marché.
+    Sans cela, un samedi ou un férié US comptait toutes les actions comme « mortes » et
+    les excluait toutes de `momentum_rank`."""
     from bisect import bisect_left, bisect_right
     from collections import Counter
+    from datetime import date
     compte = Counter(j for serie in par_sym.values() for j in serie)
     debuts = sorted(min(serie) for serie in par_sym.values())
-    fins = sorted(max(serie) for serie in par_sym.values())
+    fins_brutes = [max(serie) for serie in par_sym.values()]
+    dernier = max(fins_brutes)
+    try:
+        d_max = date.fromisoformat(dernier[:10])
+        d_min = date.fromisoformat(debuts[0][:10])
+        grace = (d_max - d_min).days > 30
+    except ValueError:
+        grace = False
+    if grace:
+        fins = sorted(
+            dernier if (d_max - date.fromisoformat(f[:10])).days <= 5 else f
+            for f in fins_brutes
+        )
+    else:
+        fins = sorted(fins_brutes)
     c = max(0.0, min(1.0, couverture))
     garde = []
     for j, n in compte.items():
@@ -106,8 +127,9 @@ def aligner_par_date(data: dict, syms: list[str], couverture: float = COUVERTURE
         serie = {}
         for b in data.get(s) or []:
             j = _jour(b)
-            if j and getattr(b, "close", None):
-                serie[j] = float(b.close)
+            c = getattr(b, "close", None)
+            if j and c is not None and c == c and c > 0:
+                serie[j] = float(c)
         if serie:
             par_sym[s] = serie
     if len(par_sym) < min_noms:
@@ -230,8 +252,9 @@ def aligner_sans_trous(data: dict, syms: list[str],
 
     par_sym: dict[str, dict[str, float]] = {}
     for s in syms:
-        serie = {j: float(b.close) for b in (data.get(s) or [])
-                 if (j := _jour(b)) and getattr(b, "close", None)}
+        serie = {j: float(c) for b in (data.get(s) or [])
+                 if (j := _jour(b)) and (c := getattr(b, "close", None)) is not None
+                 and c == c and c > 0}
         if serie:
             par_sym[s] = serie
     if not par_sym:

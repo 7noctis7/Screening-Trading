@@ -72,7 +72,13 @@ def route(symbol: str, asset_class: str = "") -> dict:
     su = (symbol or "").upper()
     ac = (asset_class or "").lower()
     if _is_crypto(su, ac):
-        base = symbol.replace("-", "/").split("/")[0].upper()
+        raw_base = su.replace("-", "/").split("/")[0]
+        base = raw_base
+        if "/" not in su and "-" not in su:
+            for quote in ("USDC", "USDT", "USD"):
+                if raw_base.endswith(quote) and len(raw_base) > len(quote):
+                    base = raw_base[: -len(quote)]
+                    break
         if base and base in ALPACA_CRYPTO_BASES:
             # ère paper : crypto → Alpaca paper (paire /USD, TIF GTC côté broker).
             return {"broker": "Alpaca", "broker_symbol": f"{base}/USD", "tradeable": True, "reason": ""}

@@ -65,6 +65,8 @@ def _envoyer_ligne(p: Passage, c: Compte, ln: Ligne, intention) -> None:
                    else -intention.montant)
         if intention.action == "acheter" and ln.detenu <= 0:
             c.npos += 1
+        elif intention.action == "solder" and ln.detenu > 0:
+            c.npos = max(0, c.npos - 1)
         dire(ln.tag + {"acheter": "  ▲ achat", "alleger": "  ▼ vente",
                        "solder": "  ▼ SOLDE (quantité)"}[intention.action])
         _noter_envoi(p, c, ln, res)

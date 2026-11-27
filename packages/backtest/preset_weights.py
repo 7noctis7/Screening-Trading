@@ -38,15 +38,31 @@ from packages.portfolio.optimize import equal_risk_contribution
 
 
 def _concentrate(w: np.ndarray, min_weight: float) -> np.ndarray:
-    """Élimine les positions sous `min_weight` (fraction de l'investi) et redistribue leur poids
-    aux survivants → portefeuille CONCENTRÉ sur les meilleures convictions, même gross investi.
-    Anti-« poussière » : fini les dizaines de lignes à quelques dollars."""
+    """Élimine les positions sous `min_weight` (en poids ABSOLU du satellite) et redistribue
+    leur poids aux survivants, en conservant le même gross investi `inv`.
+
+    Auparavant le test portait sur `w / inv < min_weight` : `inv` (`gross`) s'annulait, donc
+    dès que `gross` baissait (DD-target × régime × ampleur), les 12 lignes restaient diluées
+    en poussière sous le plancher de 1 000 $ et le robot n'ouvrait plus aucune ligne satellite.
+    En filtrant itérativement la plus petite ligne sous `min_weight`, on concentre le capital
+    disponible sur les meilleures convictions au lieu de le laisser ininvesti."""
+    w = np.asarray(w, dtype=float).copy()
     inv = float(w.sum())
     if inv <= 0 or min_weight <= 0:
         return w
-    w = np.where(w / inv < min_weight, 0.0, w)
-    keep = float(w.sum())
-    return w * (inv / keep) if keep > 0 else w
+    while True:
+        pos = np.flatnonzero(w > 0)
+        if len(pos) <= 1:
+            break
+        i_min = int(pos[int(np.argmin(w[pos]))])
+        if w[i_min] >= min_weight - 1e-12:
+            break
+        w[i_min] = 0.0
+        keep = float(w.sum())
+        if keep <= 0:
+            break
+        w *= inv / keep
+    return w
 
 
 def _erc_blackout(A, cov, t, blackout_move, min_names):

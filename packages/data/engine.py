@@ -203,7 +203,7 @@ def ledoit_wolf_shrinkage(mat: Any) -> tuple[Any, float]:
     # ρ̂ : termes diagonaux + contribution des termes croisés (modèle corrélation constante)
     term = (X ** 3).T @ X / t - var[:, None] * S            # θ_ij
     np.fill_diagonal(term, 0.0)
-    rho = float(np.diag(pi_mat).sum()) + r_bar * float(((outer / outer.T) * term).sum())
+    rho = float(np.diag(pi_mat).sum()) + r_bar * float(((std[None, :] / std[:, None]) * term).sum())
     # γ̂ : distance de Frobenius² entre cible et empirique
     gamma = float(((F - S) ** 2).sum())
     kappa = (pi - rho) / gamma if gamma > 0 else 0.0

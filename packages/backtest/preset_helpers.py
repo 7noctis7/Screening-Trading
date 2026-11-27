@@ -7,14 +7,19 @@ import numpy as np
 
 def regime_mult(mkt: np.ndarray, t: int, *, dd_hard: float = -0.15,
                 dd_soft: float = -0.10, g_dist: float = 0.6,
-                g_below: float = 0.2) -> float:
-    """#5 porte de régime + #6 frein de drawdown sur l'indice marché."""
+                g_below: float = 0.2, dd_window: int = 252) -> float:
+    """#5 porte de régime + #6 frein de drawdown sur l'indice marché.
+
+    Le plus haut est mesuré sur une fenêtre glissante (`dd_window` = 252 séances ≈ 1 an,
+    <= 0 pour tout l'historique) : un pic vieux de plusieurs années ne doit pas figer
+    définitivement le satellite à 0 % (même principe que l'ADR-0223 sur le kill-switch)."""
     if t < 25:
         return 1.0
     hist = mkt[:t + 1]
     ma = hist[-200:].mean()
     slope = mkt[t] / mkt[t - 20] - 1.0
-    peak = float(np.maximum.accumulate(hist)[-1])
+    peak_hist = hist[-dd_window:] if dd_window > 0 else hist
+    peak = float(np.maximum.accumulate(peak_hist)[-1])
     dd = mkt[t] / peak - 1.0 if peak > 0 else 0.0
     if dd < dd_hard:
         return 0.0
@@ -25,41 +30,62 @@ def regime_mult(mkt: np.ndarray, t: int, *, dd_hard: float = -0.15,
 
 
 def mom_tilt(A: np.ndarray, t: int, w: np.ndarray, gamma: float = 1.0) -> np.ndarray:
-    """#4 incline vers leaders (momentum 12m)."""
+    """#4 incline vers leaders (momentum 12m), tolérant aux NaN (titres non cotés)."""
     base = A[:, max(0, t - 252)]
-    mom = np.where(base > 0, A[:, t] / base - 1.0, 0.0)
+    cur = A[:, t]
+    ok = np.isfinite(cur) & np.isfinite(base) & (base > 0)
+    mom = np.where(ok, np.divide(cur, np.where(ok, base, 1.0)) - 1.0, 0.0)
     tilt = np.clip(mom, 0.0, None) ** gamma
     if float(tilt.sum()) <= 0:
         return w
-    f = 0.5 + 0.5 * tilt / (tilt.mean() + 1e-9)
+    mean_tilt = float(tilt[ok].mean()) if ok.any() else 0.0
+    if mean_tilt <= 0:
+        return w
+    f = np.where(ok, 0.5 + 0.5 * tilt / (mean_tilt + 1e-9), 1.0)
     w2 = w * f
     s = float(w2.sum())
     return w2 / s if s > 0 else w
 
 
 def breadth(A: np.ndarray, t: int) -> float:
-    """#8 ampleur de marché : fraction univers au-dessus MM200."""
+    """#8 ampleur de marché : fraction des titres COTÉS au-dessus de leur MM200."""
     if t < 25:
         return 1.0
     lo = max(0, t - 200)
-    above = [A[i, t] > A[i, lo:t].mean() for i in range(A.shape[0]) if t - lo > 5]
+    if t - lo <= 5:
+        return 1.0
+    above = []
+    for i in range(A.shape[0]):
+        cur = A[i, t]
+        if not np.isfinite(cur):
+            continue
+        win = A[i, lo:t]
+        fin = win[np.isfinite(win)]
+        if len(fin) > 5:
+            above.append(cur > float(fin.mean()))
     return float(np.mean(above)) if above else 1.0
 
 
 def cap_weights(w: np.ndarray, max_weight: float) -> np.ndarray:
-    """Plafond de concentration itéré."""
-    for _ in range(3):
+    """Plafond de concentration itéré (sans mutation en place ; borne faisable si n*cap < 1)."""
+    w = np.asarray(w, dtype=float).copy()
+    n_pos = int((w > 0).sum())
+    if n_pos == 0:
+        return w
+    if max_weight <= 1.0 / n_pos + 1e-12:
+        return np.where(w > 0, 1.0 / n_pos, 0.0)
+    for _ in range(5):
         over = w > max_weight
         if not over.any():
             break
-        excess = (w[over] - max_weight).sum()
+        excess = float((w[over] - max_weight).sum())
         w[over] = max_weight
         free = ~over & (w > 0)
         if free.any():
-            w[free] += excess * w[free] / w[free].sum()
+            w[free] += excess * w[free] / float(w[free].sum())
         else:
             break
-    s = w.sum()
+    s = float(w.sum())
     return w / s if s > 0 else w
 
 
@@ -92,7 +118,7 @@ def select_rolling_universe(M: dict, t: int, top_k: int, lookback: int) -> list:
             if len(sel) >= 5 else list(M.keys())[:top_k])
 
 
-def regime_detail(mkt: np.ndarray, t: int) -> str:
+def regime_detail(mkt: np.ndarray, t: int, *, dd_window: int = 252) -> str:
     """Les CHIFFRES derrière `regime_mult` — drawdown, pic, MM200, pente.
 
     Trois hypothèses fausses ont été émises sur un `régime = 0.000` faute de savoir
@@ -103,7 +129,9 @@ def regime_detail(mkt: np.ndarray, t: int) -> str:
     if t < 25:
         return "moins de 25 barres → porte neutralisée (1,0)"
     hist = mkt[:t + 1]
-    peak_i = int(np.argmax(np.maximum.accumulate(hist)[-1] == hist))
+    peak_hist = hist[-dd_window:] if dd_window > 0 else hist
+    offset = len(hist) - len(peak_hist)
+    peak_i = offset + int(np.argmax(np.maximum.accumulate(peak_hist)[-1] == peak_hist))
     peak = float(hist[peak_i])
     dd = mkt[t] / peak - 1.0 if peak > 0 else 0.0
     ma = float(hist[-200:].mean())
