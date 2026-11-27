@@ -76,10 +76,13 @@ def _erc_blackout(A, cov, t, blackout_move, min_names):
     portefeuille par un filtre d'entrée. `min_names` reste dans la signature (appelants)."""
     _ = min_names
     w = np.asarray(equal_risk_contribution(cov), float)
-    last2 = A[:, t] / A[:, t - 2] - 1
-    w_bl = np.where(np.abs(last2) > blackout_move, 0.0, w)
-    if int((w_bl > 0).sum()) >= max(1, int(np.ceil(0.5 * len(w)))):
-        w = w_bl
+    if t >= 2:
+        prev, cur = A[:, t - 2], A[:, t]
+        ok = np.isfinite(cur) & np.isfinite(prev) & (prev > 0)
+        last2 = np.where(ok, np.divide(cur, np.where(ok, prev, 1.0)) - 1.0, 0.0)
+        w_bl = np.where(ok & (np.abs(last2) > blackout_move), 0.0, w)
+        if int((w_bl > 0).sum()) >= max(1, int(np.ceil(0.5 * len(w)))):
+            w = w_bl
     s1 = w.sum()
     return w / s1 if s1 > 0 else w
 

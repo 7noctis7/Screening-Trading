@@ -65,7 +65,9 @@ export function UnderwaterChart({
             <XAxis dataKey="t" tick={{ fontSize: 10, fill: "var(--muted2)" }} minTickGap={40} />
             <YAxis tick={{ fontSize: 10, fill: "var(--muted2)" }} tickFormatter={(v) => `${v}%`} domain={["auto", 0]} width={44} />
             <Tooltip
-              contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }}
+              contentStyle={{ background: "var(--surface)", border: "1px solid var(--border2)", borderRadius: 10, fontSize: 12, color: "var(--fg)" }}
+              labelStyle={{ color: "var(--muted)", fontWeight: 600 }}
+              itemStyle={{ color: "var(--fg)" }}
               formatter={(v: any) => [`${Number(v).toFixed(2)} %`, "Drawdown"]}
             />
             <Area type="monotone" dataKey="dd" stroke="#f43f5e" strokeWidth={1.6} fill="url(#ddGrad)" isAnimationActive={false} />
@@ -131,7 +133,9 @@ export function VisualisationsPortefeuille({
                     {pieReel.map((_, i) => <Cell key={i} fill={POCHE_COLORS[i % POCHE_COLORS.length]} />)}
                   </Pie>
                   <Tooltip
-                    contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }}
+                    contentStyle={{ background: "var(--surface)", border: "1px solid var(--border2)", borderRadius: 10, fontSize: 12, color: "var(--fg)" }}
+                    labelStyle={{ color: "var(--muted)", fontWeight: 600 }}
+                    itemStyle={{ color: "var(--fg)" }}
                     formatter={(v: any, _n: any, p: any) => [`${v} % (${usd(p?.payload?.usd)})`, p?.payload?.name]}
                   />
                 </PieChart>
@@ -177,7 +181,10 @@ export function VisualisationsPortefeuille({
                 <XAxis dataKey="symbol" tick={{ fontSize: 10, fill: "var(--muted2)" }} />
                 <YAxis tick={{ fontSize: 10, fill: "var(--muted2)" }} tickFormatter={(v) => `${v}%`} />
                 <Tooltip
-                  contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }}
+                  cursor={{ fill: "color-mix(in srgb, var(--fg) 7%, transparent)" }}
+                  contentStyle={{ background: "var(--surface)", border: "1px solid var(--border2)", borderRadius: 10, fontSize: 12, color: "var(--fg)" }}
+                  labelStyle={{ color: "var(--muted)", fontWeight: 600 }}
+                  itemStyle={{ color: "var(--fg)" }}
                   formatter={(v: any, name: any) => [`${v} %`, name === "reel" ? "Détenu" : "Cible"]}
                 />
                 <Bar dataKey="reel" fill="var(--accent)" radius={[4, 4, 0, 0]} />
@@ -202,7 +209,10 @@ export function VisualisationsPortefeuille({
                 <XAxis type="number" tick={{ fontSize: 10, fill: "var(--muted2)" }} tickFormatter={(v) => `${v}%`} />
                 <YAxis type="category" dataKey="secteur" tick={{ fontSize: 10, fill: "var(--muted)" }} width={100} />
                 <Tooltip
-                  contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }}
+                  cursor={{ fill: "color-mix(in srgb, var(--fg) 7%, transparent)" }}
+                  contentStyle={{ background: "var(--surface)", border: "1px solid var(--border2)", borderRadius: 10, fontSize: 12, color: "var(--fg)" }}
+                  labelStyle={{ color: "var(--muted)", fontWeight: 600 }}
+                  itemStyle={{ color: "var(--fg)" }}
                   formatter={(v: any, name: any) => [`${v} %`, name === "reel" ? "Détenu" : "Cible"]}
                 />
                 <Bar dataKey="reel" fill="var(--accent)" radius={[0, 4, 4, 0]} />

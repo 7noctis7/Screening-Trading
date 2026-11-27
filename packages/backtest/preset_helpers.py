@@ -36,10 +36,17 @@ def regime_mult(mkt: np.ndarray, t: int, *, dd_hard: float = -0.15,
     return g
 
 
-def mom_tilt(A: np.ndarray, t: int, w: np.ndarray, gamma: float = 1.0) -> np.ndarray:
-    """#4 incline vers leaders (momentum 12m), tolérant aux NaN (titres non cotés)."""
-    base = A[:, max(0, t - 252)]
-    cur = A[:, t]
+def mom_tilt(A: np.ndarray, t: int, w: np.ndarray, gamma: float = 1.0,
+             skip: int | None = None) -> np.ndarray:
+    """#4 incline vers leaders (momentum 12m, ou 12-1 si `skip=21` / `QUANT_MOM_SKIP=21`),
+    tolérant aux NaN (titres non cotés)."""
+    import os
+    sk = (max(0, int(os.environ.get("QUANT_MOM_SKIP", "0") or 0))
+          if skip is None else max(0, int(skip)))
+    b0 = max(0, t - 252)
+    t_end = max(b0, t - sk) if t - sk > b0 else t
+    base = A[:, b0]
+    cur = A[:, t_end]
     ok = np.isfinite(cur) & np.isfinite(base) & (base > 0)
     mom = np.where(ok, np.divide(cur, np.where(ok, base, 1.0)) - 1.0, 0.0)
     tilt = np.clip(mom, 0.0, None) ** gamma

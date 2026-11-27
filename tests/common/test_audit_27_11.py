@@ -180,3 +180,38 @@ def test_ledoit_wolf_asymetrie_ecarts_types():
     assert 0.0 <= delta <= 1.0
     eigvals = np.linalg.eigvalsh(sigma)
     assert np.all(eigvals >= -1e-12)
+
+
+def test_erc_converge_vraiment_vers_parite_de_risque():
+    """Avec des volatilités très hétérogènes (10 % vs 50 %), l'ancien ERC restait ~1/n.
+    La nouvelle itération multiplicative égalise réellement les contributions au risque."""
+    from packages.portfolio.optimize import equal_risk_contribution
+
+    vols = np.array([0.10, 0.25, 0.50])
+    corr = np.array([[1.0, 0.2, 0.2], [0.2, 1.0, 0.3], [0.2, 0.3, 1.0]])
+    cov = np.outer(vols, vols) * corr
+    w = np.asarray(equal_risk_contribution(cov))
+    assert np.isclose(w.sum(), 1.0, atol=1e-6)
+    assert w[0] > w[1] > w[2]
+    rc = w * (cov @ w)
+    rc_share = rc / rc.sum()
+    assert np.allclose(rc_share, 1.0 / 3.0, atol=1e-4)
+
+
+def test_momentum_12_1_via_quant_mom_skip(monkeypatch):
+    """QUANT_MOM_SKIP=21 ignore les 21 dernières séances (évite le retournement 1 mois)."""
+    from packages.backtest.preset_config import momentum_rank
+
+    n = 280
+    # A monte fort puis chute sur le dernier mois ; B est plat puis spike sur le dernier mois
+    M = {
+        "A": np.concatenate([np.linspace(100.0, 220.0, n - 21), np.linspace(220.0, 180.0, 21)]),
+        "B": np.concatenate([np.full(n - 21, 100.0), np.linspace(100.0, 195.0, 21)]),
+        "C": np.linspace(100.0, 120.0, n),
+        "D": np.linspace(100.0, 110.0, n),
+        "E": np.linspace(100.0, 105.0, n),
+    }
+    monkeypatch.setenv("QUANT_MOM_SKIP", "0")
+    assert momentum_rank(M, list(M), n, 2)[0] == "B"       # 12-0 : piégé par le spike 1 mois
+    monkeypatch.setenv("QUANT_MOM_SKIP", "21")
+    assert momentum_rank(M, list(M), n, 2)[0] == "A"       # 12-1 : retient le vrai leader 12-1

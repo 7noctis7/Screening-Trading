@@ -5,7 +5,7 @@ import { StepBanner } from "@/components/Pipeline";
 import { BandeauKillSwitch } from "@/components/BandeauKillSwitch";
 import { CockpitExecution } from "@/components/CockpitExecution";
 import { DiagnosticSatellite } from "@/components/DiagnosticSatellite";
-import { UnderwaterChart, VisualisationsPortefeuille } from "@/components/VisualisationsPortefeuille";
+import { VisualisationsPortefeuille } from "@/components/VisualisationsPortefeuille";
 import { QueryError } from "@/components/QueryError";
 import { useDashboard, useScreener, useSentiment, usePresetLedger, usePositions, useAnalytics } from "@/lib/api";
 import { MetricCard } from "@/components/MetricCard";
@@ -156,7 +156,6 @@ export default function Dashboard() {
       <HonestyStrip honesty={d.honesty} />
 
       <PerformancePanel equity={chartEquity} benchmarks={chartBench} />
-      <UnderwaterChart equity={chartEquity} titre="Drawdown sous l'eau — période sélectionnée" />
       <PositionsAlertsTable positions={d.real_positions} alerts={d.earnings_risk} />
 
       {/* Comparaison KPI : portefeuille vs benchmarks, sur la période choisie */}

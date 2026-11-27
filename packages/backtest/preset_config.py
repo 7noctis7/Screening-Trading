@@ -58,23 +58,33 @@ EXEC_LAG_PAR_DEFAUT = 1
 MIN_BARRES_REGIME = 200
 
 
-def momentum_rank(M: dict, syms: list, s0: int, top_k: int) -> list:
+def _mom_skip_env() -> int:
+    """Saut de fin de fenêtre momentum (`QUANT_MOM_SKIP`, défaut 0 ; 21 = momentum 12-1)."""
+    import os
+    raw = os.environ.get("QUANT_MOM_SKIP", "").strip()
+    try:
+        return max(0, int(raw)) if raw else 0
+    except ValueError:
+        return 0
+
+
+def momentum_rank(M: dict, syms: list, s0: int, top_k: int,
+                  skip: int | None = None) -> list:
     """Classement momentum au point `s0`, borne basse ramenée à 0 (cf. `_price_universe`).
 
+    `skip` (ou `QUANT_MOM_SKIP`, ex. 21 pour le momentum 12-1 qui évite le retournement
+    court terme du dernier mois, t = 4,09 mesuré sur le VPS).
     Un titre non coté à l'une des deux bornes n'a pas de momentum mesurable : l'exclure est
     la seule réponse honnête (neutre si la matrice est complète).
     """
+    sk = _mom_skip_env() if skip is None else max(0, int(skip))
+    end_i = max(0, s0 - 1 - sk)
     b0 = max(0, s0 - 252 - 1)
-    # `>= s0` et non `> s0` : on lit l'indice `s0 - 1`, donc une série de LONGUEUR
-    # s0 est parfaitement lisible. Le garde strict la rejetait. Sans conséquence
-    # tant que `s0` valait `max(lookback, 50)` (120 pour 2762 barres), mais le point
-    # de mesure de PRODUCTION est le dernier point : `s0 == len(série)`, et le garde
-    # excluait alors TOUS les titres — `sel` vide, `len(sel) < 5`, repli sur
-    # `list(syms)[:top_k]`, c'est-à-dire l'ordre du dictionnaire. Le repli momentum
-    # se serait donc dégradé en silence exactement en ce qu'il devait remplacer.
-    sel = {s: float(M[s][s0 - 1] / M[s][b0] - 1)
+    if end_i <= b0:
+        end_i = max(0, s0 - 1)
+    sel = {s: float(M[s][end_i] / M[s][b0] - 1)
            for s in syms
-           if len(M[s]) >= s0 and np.isfinite(M[s][s0 - 1])
+           if len(M[s]) >= s0 and np.isfinite(M[s][end_i])
            and np.isfinite(M[s][b0]) and M[s][b0] > 0}
     return (sorted(sel, key=lambda s: sel[s], reverse=True)[:top_k]
             if len(sel) >= 5 else list(syms)[:top_k])
