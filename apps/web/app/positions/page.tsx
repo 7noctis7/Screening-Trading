@@ -3,7 +3,6 @@
 // (Alpaca + place crypto active). Le nom de la place vient des données, jamais du code.
 // confrontées à la cible du preset (poids modèle). L'écart dit ce que le prochain rebalancement
 // corrigera. 100 % données réelles côté « réel » ; la cible est le modèle (étiquetée comme telle).
-import { StepBanner } from "@/components/Pipeline";
 import { PortefeuilleLive } from "@/components/PortefeuilleLive";
 import { BandeauKillSwitch } from "@/components/BandeauKillSwitch";
 import { CockpitExecution } from "@/components/CockpitExecution";
@@ -226,20 +225,18 @@ export default function Positions() {
   ];
 
   return (
-    <main className="max-w-5xl mx-auto p-6 space-y-4">
-      <h1 className="text-xl font-semibold tracking-tight">Positions
-        <span className="ml-2 text-xs font-normal px-2 py-0.5 rounded-full align-middle"
-          style={{ background: "color-mix(in srgb, #22c55e 16%, transparent)", color: "#22c55e" }}>RÉEL · Alpaca + {vName}</span></h1>
-      <p className="text-muted text-xs">Ce que vous détenez vraiment, face à ce que le modèle vise.
-        La colonne « écart » montre ce que le prochain ajustement corrigera. Sous {BAND * 100} %
-        d'écart, on ne touche à rien : bouger pour si peu coûterait plus que ça ne rapporte. Aucun
-        chiffre inventé — « n/d » quand un compte est déconnecté.</p>
-      <StepBanner active="portfolio" />
-      <DateArrete date={data?.as_of} quoi="Cibles du modèle (le bloc ci-dessous est lu en direct chez le courtier)" />
+    <main className="max-w-6xl mx-auto p-5 sm:p-6 space-y-4 animate-fade-up">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="text-xl font-semibold tracking-tight">Positions</h1>
+          <span className="text-xs px-2.5 py-0.5 rounded-full"
+            style={{ background: "color-mix(in srgb, #22c55e 16%, transparent)", color: "#22c55e" }}>
+            RÉEL · Alpaca + {vName}
+          </span>
+        </div>
+        <DateArrete date={data?.as_of} quoi="Cibles modèle" />
+      </header>
 
-      {/* LU CHEZ LE COURTIER, pas dans le snapshot : le tableau ci-dessous décrit la
-          CIBLE du modèle (rythme quotidien), ce bloc décrit le COMPTE (rythme de la
-          séance). Mélanger les deux sous un même « LIVE » était le vrai défaut. */}
       <PortefeuilleLive />
 
       <CockpitExecution />
