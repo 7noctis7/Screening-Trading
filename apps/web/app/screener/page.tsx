@@ -2,10 +2,11 @@
 // Screener institutionnel : entonnoir de sélection (univers → investable → candidats),
 // score EXPLICABLE (contributions factorielles z-score par titre, croisées avec le ranking),
 // répartition sectorielle des candidats, table tri/filtre/CSV. Aucun chiffre inventé.
-import { useMemo, useState } from "react";
-import { StepBanner } from "@/components/Pipeline";
+import { useEffect, useMemo, useState } from "react";
 import { useScreen, useScreener } from "@/lib/api";
 import { MetricCard } from "@/components/MetricCard";
+import { ScreenerCharts } from "@/components/ScreenerCharts";
+import { QueryError } from "@/components/QueryError";
 import { SortableTable, type Col } from "@/components/SortableTable";
 import { PageSkeleton, EmptyState } from "@/components/ui";
 import { IR } from "@/lib/ir";
@@ -111,9 +112,13 @@ function CandidateModal({ row, factors, onClose }: { row: any; factors: Record<s
 }
 
 export default function Screener() {
-  const { data: s } = useScreen();
+  const { data: s, isError, error, refetch } = useScreen();
   const { data: rk } = useScreener();
   const [sel, setSel] = useState<any>(null);
+  useEffect(() => {
+    document.documentElement.classList.add("plain");
+    return () => document.documentElement.classList.remove("plain");
+  }, []);
   const factorsBySym = useMemo(() => {
     const m: Record<string, Record<string, number>> = {};
     for (const r of rk?.rows ?? []) m[r.symbol] = r.factors ?? {};
@@ -132,6 +137,7 @@ export default function Screener() {
       : -1,
   })), [s, factorsBySym, verdicts]);
 
+  if (isError && !s) return <QueryError error={error} onRetry={() => refetch()} quoi="le screener" />;
   if (!s) return <PageSkeleton />;
   const total = (s.universe_size ?? 0) + (s.excluded_non_investable ?? 0);
   const sectors = countBy(rows, (r: any) => r.sector || r.asset_class || "n/d");
@@ -167,64 +173,42 @@ export default function Screener() {
   ];
 
   return (
-    <main className="max-w-5xl mx-auto p-6 space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Le tri — de tout le marché aux quelques candidats</h1>
-        <p className="text-muted text-sm mt-1 max-w-3xl">
-          On part de tous les actifs suivis, on écarte ceux qu'on ne peut pas acheter, puis
-          ceux qui ne passent pas les filtres. Ce qui reste est classé par une note, et la
-          note se détaille : on peut toujours voir <b>pourquoi</b> un titre est là — et ce que
-          le site en conclut, avec le même raisonnement que la fiche de chaque titre.
-        </p>
-      </div>
-      <StepBanner active="screener" />
-      <DateArrete date={rk?.as_of} quoi="Classement" />
+    <main className="max-w-6xl mx-auto p-5 sm:p-6 space-y-4 animate-fade-up">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold tracking-tight">Screener</h1>
+        <DateArrete date={rk?.as_of} quoi="Classement" />
+      </header>
       {!s.available ? (
         <EmptyState title="Tri indisponible" hint={s.error || "Il manque un réglage — le tri n'a pas pu tourner."} />
       ) : (
         <>
           <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <MetricCard label="Candidats retenus" value={String(s.count ?? 0)} />
-            <MetricCard label="Actifs achetables analysés" value={String(s.universe_size ?? 0)} />
-            <MetricCard label="Part qui passe les filtres" value={s.universe_size ? `${Math.round((100 * (s.count ?? 0)) / s.universe_size)}%` : "n/d"} />
+            <MetricCard label="Actifs analysés" value={String(s.universe_size ?? 0)} />
+            <MetricCard label="Taux de sélection" value={s.universe_size ? `${Math.round((100 * (s.count ?? 0)) / s.universe_size)}%` : "n/d"} />
             <MetricCard label="Écartés (non achetables)" value={String(s.excluded_non_investable ?? 0)} />
           </section>
 
+          <ScreenerCharts rows={rows} onSelect={(r) => setSel(r)} />
+
           <section className="card p-4">
-            <h2 className="text-sm uppercase tracking-wide text-muted mb-3">Du marché entier aux candidats</h2>
-            <div className="space-y-3">
-              <FunnelStep label="Tout ce qu'on suit" n={total} base={total}
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted mb-3">Entonnoir de filtrage</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <FunnelStep label="Univers suivi" n={total} base={total}
                 hint="Tous les actifs dont on a les prix : actions, ETF, crypto, indices." />
-              <FunnelStep label="Ce qui s'achète vraiment" n={s.universe_size ?? 0} base={total}
-                hint="On ne propose jamais un actif qu'on ne peut pas acheter. Les indices (^…) restent utiles pour comparer, pas pour investir." />
-              <FunnelStep label="Ce qui passe les filtres" n={s.count ?? 0} base={total}
-                hint="Filtres appliqués (assez d'échanges pour entrer et sortir, tendance, perte maximale passée…) : la liste exacte est juste en dessous." />
-              <FunnelStep label="Affiché ici, du mieux noté au moins bien" n={rows.length} base={total}
-                hint="Les 50 premiers de la note." />
+              <FunnelStep label="Négociables" n={s.universe_size ?? 0} base={total}
+                hint="Actifs réellement achetables chez le courtier." />
+              <FunnelStep label="Passent les filtres" n={s.count ?? 0} base={total}
+                hint="Liquidité, tendance et drawdown validés." />
+              <FunnelStep label="Top affiché" n={rows.length} base={total}
+                hint="Les meilleurs scores du classement." />
             </div>
-            <div className="flex flex-wrap gap-1.5 mt-4">
+            <div className="flex flex-wrap gap-1.5 mt-3">
               {(s.filters ?? []).map((f: string) => (
-                <span key={f} className="text-xs px-2.5 py-1 rounded-full border border-border text-muted mono">{f}</span>
+                <span key={f} className="text-[11px] px-2 py-0.5 rounded-full border border-border text-muted mono">{f}</span>
               ))}
             </div>
-            <div className="text-xs text-muted mt-2">
-              La note mélange plusieurs critères, chacun avec son poids · {Object.entries(s.weights ?? {}).map(([k, v]) => `${k}×${v}`).join(" · ")}
-              {rk?.as_of && <span className="text-muted2"> · classement arrêté au {new Date(rk.as_of).toLocaleDateString("fr-FR")}</span>}
-            </div>
           </section>
-
-          {sectors.length > 1 && (
-            <section className="card p-4">
-              <h2 className="text-sm uppercase tracking-wide text-muted mb-2">Où se concentrent les candidats</h2>
-              <div className="flex flex-wrap gap-2">
-                {sectors.map(([sec, n]) => (
-                  <span key={sec} className="text-xs px-2.5 py-1.5 rounded-lg border border-border font-sans"
-                    style={{ background: "var(--surface)" }}>{sec} <b className="mono">{n}</b></span>
-                ))}
-              </div>
-              <p className="text-muted2 text-[11px] mt-2">Beaucoup de candidats dans le même secteur, c'est peut-être une seule et même idée répétée dix fois, pas dix idées différentes. Dix titres qui montent et descendent ensemble ne protègent de rien.</p>
-            </section>
-          )}
 
           <section className="card p-4">
             <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
