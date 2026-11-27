@@ -7,12 +7,19 @@ import numpy as np
 
 def regime_mult(mkt: np.ndarray, t: int, *, dd_hard: float = -0.15,
                 dd_soft: float = -0.10, g_dist: float = 0.6,
-                g_below: float = 0.2, dd_window: int = 252) -> float:
+                g_below: float = 0.2, dd_window: int = 252,
+                dd_crash: float = -0.25) -> float:
     """#5 porte de régime + #6 frein de drawdown sur l'indice marché.
 
     Le plus haut est mesuré sur une fenêtre glissante (`dd_window` = 252 séances ≈ 1 an,
     <= 0 pour tout l'historique) : un pic vieux de plusieurs années ne doit pas figer
-    définitivement le satellite à 0 % (même principe que l'ADR-0223 sur le kill-switch)."""
+    définitivement le satellite à 0 % (même principe que l'ADR-0223 sur le kill-switch).
+
+    Coupure dure à 0.0 :
+    - si `dd < dd_crash` (-25 %), quelle que soit la MM200 (krach brutal) ;
+    - si `dd < dd_hard` (-15 %) ET `mkt[t] <= ma` (tendance baissière confirmée).
+    En pullback au-dessus de la MM200 (-15 % à -25 %), `dd < dd_soft` divise déjà
+    l'exposition par 2 sans couper le satellite à 0 % en plein marché haussier."""
     if t < 25:
         return 1.0
     hist = mkt[:t + 1]
@@ -21,7 +28,7 @@ def regime_mult(mkt: np.ndarray, t: int, *, dd_hard: float = -0.15,
     peak_hist = hist[-dd_window:] if dd_window > 0 else hist
     peak = float(np.maximum.accumulate(peak_hist)[-1])
     dd = mkt[t] / peak - 1.0 if peak > 0 else 0.0
-    if dd < dd_hard:
+    if dd < dd_crash or (dd < dd_hard and mkt[t] <= ma):
         return 0.0
     g = 1.0 if (mkt[t] > ma and slope > 0) else (g_dist if mkt[t] > ma else g_below)
     if dd < dd_soft:
