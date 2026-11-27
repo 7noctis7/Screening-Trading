@@ -158,8 +158,13 @@ def _sb_20(sb) -> None:
     # cœur dans le reste. Avant, leur somme était renormalisée par `run_live` et la part crypto
     # sortait du rapport de deux cibles de volatilité (25 à 56 % mesurés).
     from packages.portfolio.budget_poches import negociables, part_crypto, repartir
+    from packages.portfolio.cash_tbills import appliquer_poche_tbills
     _preset_weights, _crypto_weights = repartir(_preset_weights, negociables(_crypto_weights),
                                                 part_crypto())
+    # Poche T-Bills (opt-in QUANT_CASH_ETF=SGOV) : place le cash inactif en bons du Trésor US.
+    _preset_weights, _tbills_diag = appliquer_poche_tbills(_preset_weights)
+    if _tbills_diag.get("etf"):
+        acmap.setdefault(_tbills_diag["etf"], "etf")
     _live = _live_with_rebalance(comp["rows"], acmap, portfolio_kpis, w_by_name,
                                  target_weights=_preset_weights, crypto_weights=_crypto_weights)
     _alp_cap = (_live["real"]["alpaca"]["equity"] or 0.0) or init_cap

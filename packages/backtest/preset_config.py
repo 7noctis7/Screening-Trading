@@ -68,14 +68,27 @@ def _mom_skip_env() -> int:
         return 0
 
 
+def _exit_rank_env(top_k: int) -> int:
+    """Rang de sortie hystérésis (`QUANT_EXIT_RANK`, 0 = désactivé, ex. 18 pour top_k=12)."""
+    import os
+    raw = os.environ.get("QUANT_EXIT_RANK", "").strip()
+    try:
+        v = int(raw) if raw else 0
+        return v if v > top_k else 0
+    except ValueError:
+        return 0
+
+
 def momentum_rank(M: dict, syms: list, s0: int, top_k: int,
-                  skip: int | None = None) -> list:
+                  skip: int | None = None, held: set[str] | None = None,
+                  exit_rank: int | None = None) -> list:
     """Classement momentum au point `s0`, borne basse ramenée à 0 (cf. `_price_universe`).
 
     `skip` (ou `QUANT_MOM_SKIP`, ex. 21 pour le momentum 12-1 qui évite le retournement
     court terme du dernier mois, t = 4,09 mesuré sur le VPS).
-    Un titre non coté à l'une des deux bornes n'a pas de momentum mesurable : l'exclure est
-    la seule réponse honnête (neutre si la matrice est complète).
+    `held` + `exit_rank` (ou `QUANT_EXIT_RANK`, ex. 18) : hystérésis de rang — un titre
+    déjà détenu reste en portefeuille tant qu'il demeure dans le top `exit_rank`, réduisant
+    la rotation inutile à la frontière #12 ↔ #13.
     """
     sk = _mom_skip_env() if skip is None else max(0, int(skip))
     end_i = max(0, s0 - 1 - sk)
@@ -86,13 +99,30 @@ def momentum_rank(M: dict, syms: list, s0: int, top_k: int,
            for s in syms
            if len(M[s]) >= s0 and np.isfinite(M[s][end_i])
            and np.isfinite(M[s][b0]) and M[s][b0] > 0}
-    return (sorted(sel, key=lambda s: sel[s], reverse=True)[:top_k]
-            if len(sel) >= 5 else list(syms)[:top_k])
+    if len(sel) < 5:
+        return list(syms)[:top_k]
+    classe = sorted(sel, key=lambda s: sel[s], reverse=True)
+    er = _exit_rank_env(top_k) if exit_rank is None else (int(exit_rank) if exit_rank > top_k else 0)
+    if not held or er <= top_k:
+        return classe[:top_k]
+    # Hystérésis : conserver les détenus classés <= exit_rank, puis compléter jusqu'à top_k.
+    eligibles_detenus = [s for s in classe[:er] if s in held]
+    retenus = eligibles_detenus[:top_k]
+    vus = set(retenus)
+    for s in classe:
+        if len(retenus) >= top_k:
+            break
+        if s not in vus:
+            retenus.append(s)
+            vus.add(s)
+    return retenus
 
 
 def _price_universe(data: dict, syms: list, lookback: int, top_k: int,
                     couverture: float = COUVERTURE_DEFAUT,
-                    au_dernier_point: bool = False) -> list:
+                    au_dernier_point: bool = False,
+                    held: set[str] | None = None,
+                    exit_rank: int | None = None) -> list:
     """#2 ANTI-FUITE (partagé) : univers = top-K par MOMENTUM prix-only mesuré au DÉBUT de la
     fenêtre commune (aucune info future ; on n'applique JAMAIS le score qualité du JOUR à des dates
     passées). Miroir exact de `preset_backtest(legacy_quality_universe=False)`, réutilisé par les
@@ -137,4 +167,4 @@ def _price_universe(data: dict, syms: list, lookback: int, top_k: int,
     # `au_dernier_point=True` classe sur les 252 dernières barres. Aucune fuite
     # possible : en production, « aujourd'hui » EST le dernier point connu.
     _s0 = len(next(iter(M.values()))) if au_dernier_point else max(lookback, 50)
-    return momentum_rank(M, syms, _s0, top_k)
+    return momentum_rank(M, syms, _s0, top_k, held=held, exit_rank=exit_rank)

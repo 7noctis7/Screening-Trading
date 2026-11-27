@@ -1,0 +1,196 @@
+"""Classement transversal ML (`CSRanker`) — LightGBM LambdaRank + repli Ridge numpy.
+
+CONCEPTION (veille 2025-2026 : Qlib + AFML).
+1. Features normalisées en RANGS TRANSVERSAUX ∈ [0, 1] à chaque date `t` (stationnaires,
+   insensibles aux changements d'échelle), incluant le seul signal prouvé du dépôt :
+   le momentum 12-1 et sa version ajustée de la volatilité.
+2. Objectif de CLASSEMENT (LambdaRank si `lightgbm` est installé, sinon régression Ridge
+   sur rangs futurs en numpy pur), fortement régularisé pour éviter le sur-apprentissage.
+3. Évaluation OOS strictement causale (walk-forward purgé : entraînement sur `<= t - horizon`).
+4. Modulation douce du sizing (`tailler_par_confiance`) plutôt qu'un filtre binaire brutal.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+NOMS_FEATURES = (
+    "mom_12_1",
+    "mom_12_1_vol",
+    "mom_3m",
+    "dist_high_52w",
+    "vol_20",
+    "vol_60",
+    "dist_ma200",
+)
+
+
+def cs_rank(vals: np.ndarray) -> np.ndarray:
+    """Rangs transversaux ∈ [0, 1] sur les valeurs finies (NaN → 0.5 neutre)."""
+    arr = np.asarray(vals, dtype=float)
+    out = np.full(arr.shape, 0.5, dtype=float)
+    ok = np.isfinite(arr)
+    n = int(ok.sum())
+    if n < 2:
+        return out
+    order = np.argsort(arr[ok], kind="mergesort")
+    ranks = np.empty(n, dtype=float)
+    ranks[order] = np.linspace(0.0, 1.0, n)
+    out[ok] = ranks
+    return out
+
+
+def features_coupe(A: np.ndarray, t: int) -> tuple[np.ndarray, np.ndarray]:
+    """Matrice (n_actifs, 7) de features CS-Rank causales à la date `t`, et masque `valide`.
+
+    Ne lit STRICTEMENT que `A[:, :t + 1]` (zéro fuite)."""
+    n = A.shape[0]
+    if t < 252 or n == 0:
+        return np.zeros((n, len(NOMS_FEATURES))), np.zeros(n, dtype=bool)
+    cur = A[:, t]
+    p21 = A[:, t - 21]
+    p252 = A[:, t - 252]
+    p5 = A[:, t - 5]
+    p63 = A[:, t - 63]
+    valide = (
+        np.isfinite(cur) & np.isfinite(p21) & np.isfinite(p252)
+        & (cur > 0) & (p21 > 0) & (p252 > 0)
+    )
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mom_12_1 = np.where(valide, p21 / p252 - 1.0, np.nan)
+        mom_3m = np.where(valide & (p63 > 0) & (p5 > 0), p5 / p63 - 1.0, np.nan)
+        win252 = A[:, t - 252 : t + 1]
+        hi52 = np.nanmax(win252, axis=1)
+        dist_hi = np.where(valide & (hi52 > 0), cur / hi52 - 1.0, np.nan)
+        ma200 = np.nanmean(A[:, t - 199 : t + 1], axis=1)
+        dist_ma = np.where(valide & (ma200 > 0), cur / ma200 - 1.0, np.nan)
+        r60 = A[:, t - 59 : t + 1] / A[:, t - 60 : t] - 1.0
+        vol_60 = np.nanstd(r60, axis=1) * np.sqrt(252.0)
+        vol_20 = np.nanstd(r60[:, -20:], axis=1) * np.sqrt(252.0)
+        mom_vol = np.where(valide & (vol_60 > 1e-6), mom_12_1 / vol_60, np.nan)
+
+    brut = [mom_12_1, mom_vol, mom_3m, dist_hi, -vol_20, -vol_60, dist_ma]
+    X = np.column_stack([cs_rank(col) for col in brut])
+    return X, valide
+
+
+class CSRanker:
+    """Ranker transversal : LightGBM `lambdarank` si installé et N >= 300, sinon Ridge sur rangs."""
+
+    def __init__(self, alpha_ridge: float = 25.0, min_samples_lgb: int = 300) -> None:
+        self.alpha_ridge = float(alpha_ridge)
+        self.min_samples_lgb = int(min_samples_lgb)
+        self.backend = "ridge_numpy"
+        self._lgb: Any = None
+        self._coef: np.ndarray | None = None
+
+    def fit(self, X: np.ndarray, y_ranks: np.ndarray, groups: list[int]) -> "CSRanker":
+        X = np.asarray(X, dtype=float)
+        y = np.asarray(y_ranks, dtype=float)
+        if len(X) >= self.min_samples_lgb:
+            try:
+                import lightgbm as lgb  # type: ignore
+                # Cible entière 0..4 (quintiles transversaux) requise par LambdaRank
+                y_int = np.clip(np.floor(y * 5.0).astype(int), 0, 4)
+                model = lgb.LGBMRanker(
+                    objective="lambdarank",
+                    n_estimators=120,
+                    learning_rate=0.03,
+                    max_depth=4,
+                    num_leaves=15,
+                    min_child_samples=max(20, min(50, len(X) // 10)),
+                    subsample=0.7,
+                    colsample_bytree=0.7,
+                    random_state=42,
+                    verbose=-1,
+                )
+                model.fit(X, y_int, group=groups)
+                self._lgb = model
+                self.backend = "lightgbm"
+                return self
+            except Exception:  # noqa: BLE001 — repli Ridge numpy pur si lightgbm absent
+                pass
+
+        Xc = X - 0.5
+        yc = y - 0.5
+        k = Xc.shape[1]
+        self._coef = np.linalg.solve(Xc.T @ Xc + self.alpha_ridge * np.eye(k), Xc.T @ yc)
+        self.backend = "ridge_numpy"
+        return self
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        X = np.asarray(X, dtype=float)
+        if self._lgb is not None:
+            return np.asarray(self._lgb.predict(X), dtype=float)
+        if self._coef is None:
+            return np.zeros(len(X), dtype=float)
+        return (X - 0.5) @ self._coef
+
+
+def tailler_par_confiance(w_base: np.ndarray, scores: np.ndarray,
+                          amplitude: float = 0.4) -> np.ndarray:
+    """Modulation douce du sizing ∈ [1 - amplitude, 1 + amplitude] préservant la somme."""
+    w = np.asarray(w_base, dtype=float).copy()
+    tot = float(w.sum())
+    if tot <= 0 or len(w) < 2:
+        return w
+    amp = max(0.0, min(0.8, float(amplitude)))
+    r = cs_rank(scores)                                # ∈ [0, 1], centré à 0.5
+    mult = 1.0 + amp * (2.0 * r - 1.0)                 # ∈ [1 - amp, 1 + amp]
+    w2 = np.clip(w * mult, 0.0, None)
+    s = float(w2.sum())
+    return w2 * (tot / s) if s > 0 else w
+
+
+def evaluer_ranker_oos(
+    A: np.ndarray,
+    *,
+    horizon: int = 10,
+    step: int = 10,
+    min_train_steps: int = 12,
+) -> dict[str, Any]:
+    """Walk-forward purgé (entraînement strictement ≤ t - horizon). Rend RankIC OOS & t-stat."""
+    T = A.shape[1]
+    coupes: list[tuple[int, np.ndarray, np.ndarray]] = []
+    for t in range(252, T - horizon, max(1, step)):
+        X, ok = features_coupe(A, t)
+        fut = np.where(ok & np.isfinite(A[:, t + horizon]) & (A[:, t] > 0),
+                       A[:, t + horizon] / np.where(A[:, t] > 0, A[:, t], 1.0) - 1.0, np.nan)
+        ok2 = ok & np.isfinite(fut)
+        if int(ok2.sum()) >= 5:
+            coupes.append((t, X[ok2], cs_rank(fut[ok2])))
+
+    if len(coupes) <= min_train_steps:
+        return {"disponible": False, "motif": "historique insuffisant"}
+
+    ics: list[float] = []
+    backend = "ridge_numpy"
+    for i in range(min_train_steps, len(coupes)):
+        t_cur, X_te, y_te = coupes[i]
+        tr = [(X, y) for (t_tr, X, y) in coupes[:i] if t_tr <= t_cur - horizon]
+        if len(tr) < 5:
+            continue
+        X_tr = np.vstack([x for x, _ in tr])
+        y_tr = np.concatenate([y for _, y in tr])
+        groups = [len(x) for x, _ in tr]
+        rk = CSRanker().fit(X_tr, y_tr, groups)
+        backend = rk.backend
+        pred = cs_rank(rk.predict(X_te))
+        if np.std(pred) > 1e-9 and np.std(y_te) > 1e-9:
+            ics.append(float(np.corrcoef(pred, y_te)[0, 1]))
+
+    if not ics:
+        return {"disponible": False, "motif": "aucune coupe OOS évaluable"}
+    arr = np.asarray(ics, float)
+    mean_ic = float(arr.mean())
+    sd = float(arr.std(ddof=1)) if len(arr) > 1 else 0.0
+    t_stat = float(mean_ic / (sd / np.sqrt(len(arr)))) if sd > 0 else 0.0
+    return {
+        "disponible": True,
+        "backend": backend,
+        "n_coupes_oos": len(ics),
+        "rank_ic_mean": round(mean_ic, 4),
+        "t_stat": round(t_stat, 2),
+    }
