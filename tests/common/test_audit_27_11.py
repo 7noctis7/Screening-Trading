@@ -45,6 +45,33 @@ def test_regime_mult_fenetre_glissante_ne_bloque_pas_sur_pic_ancien():
     assert "DD +0.0%" in regime_detail(mkt, t, dd_window=252)
 
 
+def test_regime_mult_pullback_au_dessus_mm200_reduit_sans_couper_a_zero():
+    """Un pullback de -16 % au-dessus de la MM200 réduit l'exposition (0.30) sans couper
+    à 0 % ; sous la MM200 (ou krach < -25 %), la coupure à 0 % reste active."""
+    from packages.backtest.preset_helpers import regime_mult
+
+    # Forte hausse 2.0 → 6.0 (MM200 ~ 3.86), puis pullback -16 % à 5.04 (encore > MM200)
+    bull_pullback = np.concatenate([
+        np.linspace(2.0, 6.0, 220),
+        np.linspace(6.0, 5.04, 33),
+    ])
+    assert regime_mult(bull_pullback, len(bull_pullback) - 1) == pytest.approx(0.30)
+
+    # Même pullback -16 %, mais SOUS la MM200 → coupure dure à 0.0
+    bear_dd = np.concatenate([
+        np.full(220, 100.0),
+        np.linspace(100.0, 83.0, 33),
+    ])
+    assert regime_mult(bear_dd, len(bear_dd) - 1) == 0.0
+
+    # Krach brutal -28 % même au-dessus de la MM200 → coupure dure à 0.0
+    crash_above_ma = np.concatenate([
+        np.linspace(1.0, 10.0, 220),
+        np.linspace(10.0, 7.2, 10),
+    ])
+    assert regime_mult(crash_above_ma, len(crash_above_ma) - 1) == 0.0
+
+
 def test_mom_tilt_et_breadth_resistent_aux_nan_et_cap_faisable():
     from packages.backtest.preset_helpers import breadth, cap_weights, mom_tilt
 
