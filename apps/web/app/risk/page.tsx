@@ -1,7 +1,9 @@
 "use client";
 import { StepBanner } from "@/components/Pipeline";
-import { usePortfolio, useMeta } from "@/lib/api";
+import { usePortfolio, useMeta, usePositions } from "@/lib/api";
 import { PageSkeleton } from "@/components/ui";
+import { QueryError } from "@/components/QueryError";
+import { BandeauKillSwitch } from "@/components/BandeauKillSwitch";
 import { Simulator } from "@/components/Simulator";
 
 const pct = (x?: number) => `${((x ?? 0) * 100).toFixed(1)}%`;
@@ -68,8 +70,10 @@ function Stat({ label, value, tone, terme, aide }:
 }
 
 export default function Risk() {
-  const { data } = usePortfolio();
+  const { data, isError, error, refetch } = usePortfolio();
   const { data: meta } = useMeta();
+  const { data: pos } = usePositions();
+  if (isError && !data) return <QueryError error={error} onRetry={() => refetch()} quoi="l'analyse de risque" />;
   if (!data) return <PageSkeleton />;
   const a = data.analysis ?? {};
   const rm = a.risk ?? {}, rb = a.risk_budget, lim = a.limits, stress = a.stress;
@@ -85,6 +89,7 @@ export default function Risk() {
       <p className="text-muted text-xs">Le risque de ce qui est <b>réellement détenu</b> aujourd'hui. Les mêmes positions que le
         Dashboard et l'onglet Positions — un seul portefeuille, trois façons de le regarder.</p>
       <StepBanner active="risk" />
+      <BandeauKillSwitch etat={pos?.kill_switch} />
 
       <SystemHealth meta={meta} cd={rb?.covariance_diagnostics} />
 

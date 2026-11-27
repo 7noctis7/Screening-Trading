@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useDashboard } from "@/lib/api";
+import { useHealth } from "@/lib/api";
 
 // FRAÎCHEUR DE LA DONNÉE, PAS DE LA REQUÊTE.
 //
@@ -24,21 +24,19 @@ function libelle(secs: number): string {
 }
 
 export function LiveBadge() {
-  const { data, dataUpdatedAt, isFetching } = useDashboard();
+  const { data, dataUpdatedAt, isFetching } = useHealth();
   const [, tick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => tick((x) => x + 1), 1000);
     return () => clearInterval(id);
   }, []);
 
-  const ageServeur: number | undefined = data?.snapshot_age_s;
-  const ttl: number = data?.snapshot_ttl_s ?? 900;
+  const ageServeur: number | undefined = data?.age_s ?? data?.snapshot_age_s;
+  const ttl: number = data?.ttl_s ?? data?.snapshot_ttl_s ?? 900;
   // LE SERVEUR EST-IL EN TRAIN DE REFAIRE LE SNAPSHOT ? « Périmé » et « en cours de
   // reconstruction » ne sont pas la même chose, et le badge disait DIFFÉRÉ pour les deux.
-  // Mesuré le 22/09 : trois quarts d'heure de DIFFÉRÉ, zéro échec au journal — le serveur
-  // reconstruisait, simplement. Une alarme qui se déclenche sur le cas normal cesse d'être
-  // lue le jour où elle a raison.
-  const refait: boolean = data?.snapshot_etat === "pret_rafraichissement";
+  const etatSnap: string | undefined = data?.snapshot ?? data?.snapshot_etat;
+  const refait: boolean = etatSnap === "pret_rafraichissement" || etatSnap === "en_construction";
   // Âge au moment de la réponse + temps écoulé depuis. Aucune horloge partagée requise.
   const secs =
     ageServeur == null || !dataUpdatedAt

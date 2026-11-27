@@ -72,7 +72,7 @@ async def _log_requests(request: Request, call_next):
         resp = await call_next(request)
     except Exception as e:  # noqa: BLE001
         log.exception("ERREUR %s %s : %s", request.method, request.url.path, e)
-        return JSONResponse(status_code=500, content={"error": str(e)[:200]})
+        return JSONResponse(status_code=500, content={"error": "erreur interne du serveur"})
     dt = (time.time() - t0) * 1000
     lvl = logging.WARNING if resp.status_code >= 400 else logging.INFO
     log.log(lvl, "%s %s → %s (%.0f ms)", request.method, request.url.path, resp.status_code, dt)
@@ -546,6 +546,8 @@ def positions() -> dict:
             "min_position": dash.get("min_position"),        # plancher de ligne → affiché par le front
             "alloc_capital": dash.get("alloc_capital", {}),
             "preset_allocation": dash.get("preset_allocation", []),  # cible modèle → écart de réplication
+            "preset_diagnostic": dash.get("preset_diagnostic"),      # portes régime/ampleur/DD-target
+            "as_of": dash.get("as_of"),                              # fraîcheur du snapshot modèle
             "earnings_risk": dash.get("earnings_risk", []),          # résultats imminents (risque binaire)
             "series": dash.get("chart_series", {}),
             "markers": dash.get("real_markers", {}),

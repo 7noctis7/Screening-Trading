@@ -1,7 +1,10 @@
 "use client";
 import { useState } from "react";
-import { useLive } from "@/lib/api";
+import { useLive, usePositions } from "@/lib/api";
 import { PageSkeleton } from "@/components/ui";
+import { QueryError } from "@/components/QueryError";
+import { BandeauKillSwitch } from "@/components/BandeauKillSwitch";
+import { PortefeuilleLive } from "@/components/PortefeuilleLive";
 import { nomVenue } from "@/lib/venue";
 import { StepBanner } from "@/components/Pipeline";
 import { EquityChart } from "@/components/EquityChart";
@@ -100,8 +103,10 @@ function BrokerCard({ b, perf, accent, series, onPick }: any) {
 }
 
 export default function Live() {
-  const { data: l } = useLive();
+  const { data: l, isError, error, refetch } = useLive();
+  const { data: pos } = usePositions();
   const [sel, setSel] = useState<string | null>(null);
+  if (isError && !l) return <QueryError error={error} onRetry={() => refetch()} quoi="vos comptes courtiers" />;
   if (!l) return <PageSkeleton />;
   const real = l.real ?? {}, series = l.series ?? {};
   const a = real.alpaca, b = real.crypto ?? real.bitmart;
@@ -111,6 +116,8 @@ export default function Live() {
     <main className="max-w-5xl mx-auto p-6 space-y-4">
       <h1 className="text-xl font-semibold tracking-tight">Mes comptes chez les courtiers</h1>
       <StepBanner active="live" />
+      <PortefeuilleLive />
+      <BandeauKillSwitch etat={pos?.kill_switch} />
       <p className="text-muted text-xs">Ce que contiennent <b>vraiment</b> vos comptes Alpaca et {vName}, lu directement chez eux. Chaque courtier a sa carte, avec ses chiffres et ses positions.</p>
       <div className="card p-3 text-xs" style={{ borderColor: "color-mix(in srgb, var(--accent) 35%, transparent)" }}>
         ℹ️ <b>Deux comptes séparés</b> : les actions et ETF sont chez <b>Alpaca</b>, les cryptos chez <b>{vName}</b>. Chacun a son propre argent, ils ne communiquent pas. On achète et on vend <b>comptant uniquement</b> : jamais d'argent emprunté, jamais de pari à la baisse. Quand un compte n'est pas connecté, les résultats affichés sont ceux d'une simulation, pas les vôtres.
