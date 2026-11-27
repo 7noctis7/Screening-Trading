@@ -6,10 +6,13 @@
 import { StepBanner } from "@/components/Pipeline";
 import { PortefeuilleLive } from "@/components/PortefeuilleLive";
 import { BandeauKillSwitch } from "@/components/BandeauKillSwitch";
+import { CockpitExecution } from "@/components/CockpitExecution";
 import { DiagnosticSatellite } from "@/components/DiagnosticSatellite";
+import { VisualisationsPortefeuille } from "@/components/VisualisationsPortefeuille";
+import { TickerDrawer } from "@/components/TickerDrawer";
 import { DateArrete } from "@/components/DateArrete";
 import { QueryError } from "@/components/QueryError";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePositions } from "@/lib/api";
 import { TechnicalChart } from "@/components/TechnicalChart";
 import { MetricCard } from "@/components/MetricCard";
@@ -102,6 +105,10 @@ function GapBar({ gap }: { gap: number | null }) {
 export default function Positions() {
   const { data, isError, error, refetch } = usePositions();
   const [sel, setSel] = useState<string | null>(null);
+  useEffect(() => {
+    document.documentElement.classList.add("plain");
+    return () => document.documentElement.classList.remove("plain");
+  }, []);
   const pos = data?.real_positions ?? [];
   // Plancher de ligne PUBLIÉ par l'API (packages/execution/rebalance_plan, QUANT_MIN_POSITION).
   // Il était codé en dur ici : deux sources pour un même seuil, donc dérive garantie dès qu'on
@@ -235,8 +242,12 @@ export default function Positions() {
           séance). Mélanger les deux sous un même « LIVE » était le vrai défaut. */}
       <PortefeuilleLive />
 
+      <CockpitExecution />
       <BandeauKillSwitch etat={data?.kill_switch} />
       <DiagnosticSatellite diag={data?.preset_diagnostic} />
+      <VisualisationsPortefeuille
+        lignes={rows.map((r) => ({ symbol: r.symbol, poidsReel: r.wReal ?? 0, poidsCible: r.wTarget ?? 0 }))}
+      />
 
       {toutBloque && !data?.kill_switch?.breach && (
         // Le rebalancement ne peut RIEN ouvrir. Sans ce bandeau, la liste ressemble à des
@@ -335,15 +346,13 @@ export default function Positions() {
         </section>
       )}
 
-      {sel && series[sel] && (
-        <section className="card p-4">
-          <div className="flex justify-between items-center mb-2">
-            <h2 className="text-sm uppercase tracking-wide text-muted">Graphique technique — {sel}</h2>
-            <button onClick={() => setSel(null)} className="text-muted hover:text-fg text-sm">✕</button>
-          </div>
-          <TechnicalChart data={series[sel]} markers={markers[sel] ?? []} />
-        </section>
-      )}
+      <TickerDrawer
+        symbol={sel}
+        row={sel ? rows.find((r) => r.symbol === sel) : undefined}
+        bars={sel ? series[sel] : undefined}
+        markers={sel ? markers[sel] : undefined}
+        onClose={() => setSel(null)}
+      />
 
       <section className="card p-4">
         <div className="flex items-center justify-between flex-wrap gap-2 mb-1">

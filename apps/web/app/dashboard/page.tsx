@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { StepBanner } from "@/components/Pipeline";
 import { BandeauKillSwitch } from "@/components/BandeauKillSwitch";
+import { CockpitExecution } from "@/components/CockpitExecution";
 import { DiagnosticSatellite } from "@/components/DiagnosticSatellite";
+import { UnderwaterChart, VisualisationsPortefeuille } from "@/components/VisualisationsPortefeuille";
 import { QueryError } from "@/components/QueryError";
 import { useDashboard, useScreener, useSentiment, usePresetLedger, usePositions, useAnalytics } from "@/lib/api";
 import { MetricCard } from "@/components/MetricCard";
@@ -96,8 +98,10 @@ export default function Dashboard() {
           stratégie : {d.strategy_label}</span>}</h1>
       <StepBanner active="screener" />
       <DateArrete date={d.as_of} quoi="Chiffres du tableau de bord" />
+      <CockpitExecution compact />
       <BandeauKillSwitch etat={pos?.kill_switch} />
       <DiagnosticSatellite diag={d.preset_diagnostic} compact />
+      <VisualisationsPortefeuille />
       <VerdictQqq attribution={ana?.attribution} />
       <RegimeBanner regime={d.regime} />
       <SentimentBanner sentiment={sent} />
@@ -152,6 +156,7 @@ export default function Dashboard() {
       <HonestyStrip honesty={d.honesty} />
 
       <PerformancePanel equity={chartEquity} benchmarks={chartBench} />
+      <UnderwaterChart equity={chartEquity} titre="Drawdown sous l'eau — période sélectionnée" />
       <PositionsAlertsTable positions={d.real_positions} alerts={d.earnings_risk} />
 
       {/* Comparaison KPI : portefeuille vs benchmarks, sur la période choisie */}
