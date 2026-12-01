@@ -149,3 +149,56 @@ def test_all_weather_equity_daily_causal():
     assert len(res["equity"]) == len(res["dates"]) > 100
     assert res["equity"][0] == pytest.approx(10_000.0)
     assert sum(res["current_weights"].values()) == pytest.approx(1.0, abs=1e-2)
+
+
+def test_fundamentals_local_cache_reel_uniquement(tmp_path):
+    from packages.fundamentals.local_cache import (
+        charger_cache_fondamentaux,
+        sauver_cache_fondamentaux,
+    )
+
+    p = tmp_path / "fund.json"
+    # Jamais de cache sur source synthétique (QML-022)
+    assert sauver_cache_fondamentaux(
+        {"available": True, "source": "synthétique", "rows": [{"symbol": "AAA"}]}, path=p
+    ) is False
+    assert not p.exists()
+
+    # Source réelle → persistée et relue
+    assert sauver_cache_fondamentaux(
+        {"available": True, "source": "réel multi-source : yfinance 2",
+         "rows": [{"symbol": "AAPL", "combined_score": 82.0}]},
+        path=p,
+        min_rows=1,
+    ) is True
+    loaded = charger_cache_fondamentaux(max_age_s=3600, path=p)
+    assert loaded is not None
+    assert loaded["rows"][0]["symbol"] == "AAPL"
+    assert "cache local" in loaded["source"]
+
+
+def test_frein_extension_et_panel_large_et_telegram():
+    from packages.backtest.preset_weights import _frein_extension
+    from packages.common.telegram_alerts import notifier_passage_live
+    from packages.ml.ranker_cs import construire_panel_large
+
+    # 1. Frein extension divise par 2 un titre > +45% / MM200 et préserve la somme
+    A = np.ones((2, 210)) * 100.0
+    A[0, -1] = 160.0  # +60% au-dessus de la MM200
+    w2, n = _frein_extension(A, 209, np.array([0.5, 0.5]), cap_ext=0.45)
+    assert n == 1
+    assert np.isclose(w2.sum(), 1.0)
+    assert w2[0] < w2[1]
+
+    # 2. Panel large gère des longueurs différentes sans jeter de titres
+    data = {
+        "LONG": _bars(np.linspace(100, 150, 400)),
+        "COURT": _bars(np.linspace(50, 80, 320)),
+    }
+    noms, dates, M = construire_panel_large(data, min_barres=300, max_titres=10)
+    assert set(noms) == {"LONG", "COURT"}
+    assert M.shape == (2, 400)
+    assert np.isfinite(M[0]).all()
+
+    # 3. Telegram sans variables d'env = no-op propre
+    assert notifier_passage_live(10_000.0, 2, ["QQQ"], [], 1.0, []) is False

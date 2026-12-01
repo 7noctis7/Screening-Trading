@@ -95,20 +95,21 @@ def main() -> int:
     else:
         print(f"\n[1] All-Weather indisponible : {aw.get('motif')}")
 
-    # 2. Ranker ML Cross-Sectionnel (walk-forward purgé OOS)
-    syms = sorted(s for s, b in data.items() if len(b) >= 400)[:80]
-    noms, _dates, A = aligner_sans_trous(data, syms, min(20, len(syms)))
-    print(f"\n[2] CSRanker ML (walk-forward purgé OOS sur {len(noms)} titres × {A.shape[1]} jours)")
-    res = evaluer_ranker_oos(A, horizon=10, step=10, min_train_steps=12)
-    if res.get("disponible"):
-        verdict = "POSITIF — activable (QUANT_ML_RANKER=1)" if res["rank_ic_mean"] > 0 else "NEUTRE/NÉGATIF — garde-fou bloque l'activation"
-        print(
-            f"  Backend {res['backend']} | Coupes OOS: {res['n_coupes_oos']} | "
-            f"RankIC moyen: {res['rank_ic_mean']:+.4f} | t-stat: {res['t_stat']:+.2f}"
-        )
-        print(f"  Verdict : {verdict}")
-    else:
-        print(f"  Indisponible : {res.get('motif')}")
+    # 2. Ranker ML Cross-Sectionnel sur PANEL LARGE (jusqu'à 300 titres, horizons 21j et 63j)
+    from packages.ml.ranker_cs import construire_panel_large
+    noms, _dates, A = construire_panel_large(data, min_barres=350, max_titres=300)
+    print(f"\n[2] CSRanker ML (panel large dynamique : {len(noms)} titres × {A.shape[1]} jours)")
+    for hor in (21, 63):
+        res = evaluer_ranker_oos(A, horizon=hor, step=21, min_train_steps=12)
+        if res.get("disponible"):
+            ok = res["rank_ic_mean"] > 0.02 and res["t_stat"] >= 1.5
+            verdict = "POSITIF — activable (QUANT_ML_RANKER=1)" if ok else "FAIBLE/NÉGATIF — garde-fou bloque"
+            print(
+                f"  Horizon {hor:2d}j | {res['backend']:11s} | Coupes OOS: {res['n_coupes_oos']:3d} | "
+                f"RankIC: {res['rank_ic_mean']:+.4f} | t-stat: {res['t_stat']:+.2f} → {verdict}"
+            )
+        else:
+            print(f"  Horizon {hor:2d}j | Indisponible : {res.get('motif')}")
     return 0
 
 

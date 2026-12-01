@@ -85,8 +85,23 @@ _CACHE: dict | None = None
 _CACHE_TS: float = 0.0
 _TTL_S = 900  # 15 min : aligne le rafraîchissement serveur sur le flux différé
 _BUILDING = False
+_BUILD_STARTED_TS: float = 0.0
+_BUILD_TIMEOUT_S = max(60, int(os.environ.get("QUANT_SNAPSHOT_TIMEOUT_S", "420")))
 _BUILD_LOCK = threading.Lock()
 _SNAP_FILE = Path(__file__).resolve().parents[2] / ".cache" / "snapshot.pkl"
+
+
+def _building_actif() -> bool:
+    """True si une reconstruction tourne activement ; libère automatiquement un verrou figé."""
+    global _BUILDING, _BUILD_STARTED_TS
+    if not _BUILDING:
+        return False
+    if _BUILD_STARTED_TS > 0 and (time.time() - _BUILD_STARTED_TS) > _BUILD_TIMEOUT_S:
+        log.warning("snapshot watchdog : build figé > %ds → verrou libéré", _BUILD_TIMEOUT_S)
+        _BUILDING = False
+        _BUILD_STARTED_TS = 0.0
+        return False
+    return True
 # Version du cache = HASH du code qui construit le snapshot (snapshot.py + payloads.py). Auto-calculé →
 # tout changement de code invalide le cache disque, sans bump manuel (fin du risque humain). Repli
 # horodaté si la lecture des sources échoue.
@@ -126,7 +141,8 @@ def _persist(snap: dict, ts: float) -> None:
 
 def _rebuild() -> None:
     """Reconstruit le snapshot en arrière-plan et remplace le cache (+ persiste)."""
-    global _CACHE, _CACHE_TS, _BUILDING
+    global _CACHE, _CACHE_TS, _BUILDING, _BUILD_STARTED_TS
+    _BUILD_STARTED_TS = time.time()
     try:
         s = build_snapshot()
         ts = time.time()
@@ -137,12 +153,27 @@ def _rebuild() -> None:
         log.exception("snapshot rebuild failed: %s", e)
     finally:
         _BUILDING = False
+        _BUILD_STARTED_TS = 0.0
+
+
+def _lancer_rebuild_fond() -> bool:
+    """Démarre un rebuild en arrière-plan s'il n'y en a pas déjà un actif."""
+    global _BUILDING, _BUILD_STARTED_TS
+    if _building_actif():
+        return False
+    with _BUILD_LOCK:
+        if _building_actif():
+            return False
+        _BUILDING = True
+        _BUILD_STARTED_TS = time.time()
+        threading.Thread(target=_rebuild, daemon=True).start()
+        return True
 
 
 def _snap() -> dict:
     """Snapshot servi INSTANTANÉMENT depuis le cache (mémoire→disque), rafraîchi en arrière-plan
     (stale-while-revalidate) → plus jamais d'attente d'1-2 min après un redémarrage."""
-    global _CACHE, _CACHE_TS, _BUILDING
+    global _CACHE, _CACHE_TS, _BUILDING, _BUILD_STARTED_TS
     if _CACHE is None:                                   # 1er accès du process : tente le disque
         s, ts = _load_disk()
         if s is not None:
@@ -151,18 +182,17 @@ def _snap() -> dict:
         with _BUILD_LOCK:                                # empêche 2 builds concurrents = 2× mémoire (OOM)
             if _CACHE is None:                           # double-check : un autre thread a pu finir
                 _BUILDING = True
+                _BUILD_STARTED_TS = time.time()
                 try:
                     s = build_snapshot()
                     _CACHE, _CACHE_TS = s, time.time()
                     _persist(_CACHE, _CACHE_TS)
                 finally:
                     _BUILDING = False
+                    _BUILD_STARTED_TS = 0.0
         return _CACHE
-    if (time.time() - _CACHE_TS) > _TTL_S and not _BUILDING:   # périmé → refresh en fond, sert l'ancien
-        with _BUILD_LOCK:
-            if not _BUILDING:
-                _BUILDING = True
-                threading.Thread(target=_rebuild, daemon=True).start()
+    if (time.time() - _CACHE_TS) > _TTL_S and not _building_actif():
+        _lancer_rebuild_fond()
     return _CACHE
 
 
@@ -170,13 +200,11 @@ def _snap() -> dict:
 def _warm() -> None:
     """Au démarrage : charge le dernier snapshot du disque (service instantané) et déclenche un
     rafraîchissement en arrière-plan → le 1er chargement du site est immédiat."""
-    global _CACHE, _CACHE_TS, _BUILDING
+    global _CACHE, _CACHE_TS
     s, ts = _load_disk()
     if s is not None:                                    # cache valide → sert + rafraîchit en fond
         _CACHE, _CACHE_TS = s, ts
-        if not _BUILDING:
-            _BUILDING = True
-            threading.Thread(target=_rebuild, daemon=True).start()
+        _lancer_rebuild_fond()
     # sinon : PAS de cache → on NE lance PAS de build de fond ; la 1re requête le construira UNE
     # seule fois (sous verrou) → évite 2 builds simultanés = 2× mémoire = OOM sur grosses données.
 
@@ -197,9 +225,23 @@ def health() -> dict:
     """
     from apps.api.sante import sante
     pret = _CACHE is not None
-    return sante(pret, _BUILDING,
+    en_cours = _BUILDING and _building_actif()
+    return sante(pret, en_cours,
                  age_s=round(time.time() - _CACHE_TS, 1) if pret else None,
                  ttl_s=_TTL_S)
+
+
+@app.post("/api/refresh")
+def trigger_refresh(request: Request) -> dict:
+    """Déclenche manuellement un rafraîchissement du snapshot en arrière-plan (sans SSH)."""
+    if not _authorized(request):
+        return JSONResponse(status_code=403, content={"error": "non autorisé"})
+    started = _lancer_rebuild_fond()
+    return {
+        "started": started,
+        "building": _building_actif(),
+        "age_s": round(time.time() - _CACHE_TS, 1) if _CACHE is not None else None,
+    }
 
 
 @app.get("/api/meta")
