@@ -266,6 +266,8 @@ coeur-multi:         ## cœur multi-actifs (QQQ+TLT+GLD) contre le cœur QQQ, r�
 	$(PYTHON) scripts/coeur_multi_actifs_lab.py $(ARGS)
 all-weather-eval:    ## évalue le cœur All-Weather adaptatif et CSRanker ML sur données réelles
 	$(PYTHON) scripts/evaluer_all_weather_ml.py $(ARGS)
+sync-fundamentals:   ## synchronise le cache local des fondamentaux RÉELS (score Qualité)
+	$(PYTHON) scripts/sync_fundamentals.py $(ARGS)
 diag-coeur-qqq:      ## le cœur QQQ de prod est-il l'ETF ou un indice non achetable ?
 	$(PYTHON) scripts/diag_coeur_qqq.py $(ARGS)
 index-core-stress:   ## stress-test BEAR : perte du portefeuille par ratio QQQ pendant les krachs

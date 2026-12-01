@@ -120,7 +120,19 @@ class AlpacaBroker:
             time_in_force=tif, client_order_id=client_id)
         try:
             return self._client.submit_order(req)
-        except Exception:
+        except Exception as err:
+            # Repli quantité entière si l'actif est négociable mais non fractionnable sur Alpaca.
+            msg = str(err).lower()
+            if ("fraction" in msg or "notional" in msg) and not _is_crypto_symbol(symbol):
+                px = self._dernier_prix_fallback(symbol)
+                qty_int = int(float(notional) // px) if px and px > 0 else 0
+                if qty_int >= 1:
+                    req_q = MarketOrderRequest(
+                        symbol=symbol, qty=qty_int,
+                        side=OrderSide.BUY if side is Side.LONG else OrderSide.SELL,
+                        time_in_force=tif,
+                        client_order_id=(f"{client_id}-q"[:48] if client_id else None))
+                    return self._client.submit_order(req_q)
             if not client_id:
                 raise
             try:
@@ -128,6 +140,27 @@ class AlpacaBroker:
             except Exception:  # noqa: BLE001 — l'ordre n'existe pas : l'erreur d'origine vaut
                 pass
             raise
+
+    def _dernier_prix_fallback(self, symbol: str) -> float | None:
+        """Prix récent pour convertir un notional en quantité entière (actifs non fractionnables)."""
+        try:
+            pos = self._client.get_open_position(symbol)
+            p = float(getattr(pos, "current_price", 0) or 0)
+            if p > 0:
+                return p
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from alpaca.data.historical import StockHistoricalDataClient
+            from alpaca.data.requests import StockLatestTradeRequest
+            dc = StockHistoricalDataClient(
+                os.environ.get("ALPACA_API_KEY", ""),
+                os.environ.get("ALPACA_API_SECRET", ""))
+            tr = dc.get_stock_latest_trade(StockLatestTradeRequest(symbol_or_symbols=symbol))
+            p = float(getattr(tr.get(symbol), "price", 0) or 0)
+            return p if p > 0 else None
+        except Exception:  # noqa: BLE001
+            return None
 
     def positions(self) -> list[Position]:
         return [position_from_alpaca(p) for p in self._client.get_all_positions()]

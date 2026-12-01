@@ -123,9 +123,19 @@ def _fundamentals_section(symbols: list, acmap: dict, names: dict, sector_of: di
     all_eq = [s for s in symbols if acmap.get(s) in ("equity", "etf")]
     if not all_eq:
         return {"available": False}
+    # Cache disque local (TTL 7j) : évite 600+ appels yfinance à chaque rebuild de 15 min
+    # et fournit des fondamentaux RÉELS même en mode léger (`QUANT_LIVE_LITE=1`).
+    _mode = _osf.environ.get("QUANT_FUND", "").lower()
+    from packages.fundamentals.local_cache import (
+        charger_cache_fondamentaux,
+        sauver_cache_fondamentaux,
+    )
+    if _mode != "synthetic" and _osf.environ.get("QUANT_FUND_FORCE_REFRESH") != "1":
+        cached = charger_cache_fondamentaux()
+        if cached is not None:
+            return cached
     # SOURCES RÉELLES EN CHAÎNE, PAR ACTIF : yfinance → FMP (clé) → SEC EDGAR. On couvre TOUT
     # l'univers actions (pas de plafond), en parallèle ; le synthétique n'est qu'un repli hors-ligne.
-    _mode = _osf.environ.get("QUANT_FUND", "").lower()
     _providers: list = []
     if _mode != "synthetic":
         try:
@@ -279,10 +289,12 @@ def _fundamentals_section(symbols: list, acmap: dict, names: dict, sector_of: di
     rows.sort(key=lambda r: (r["combined_score"] is not None,     # non notés : fin
                              r["combined_score"] or 0.0), reverse=True)
     buys = sum(1 for r in rows if r["rating"] == "BUY")
-    return {"available": True, "source": src, "n": len(rows), "buys": buys, "rows": rows,
-            "total_equities": len(all_eq), "capped": capped,
-            "method": "Score = rang percentile value (earnings+FCF yield) 50 % + quality "
-                      "(ROIC+marge+conversion FCF) 50 % · DCF FCFF pour la marge de sécurité."}
+    out_sec = {"available": True, "source": src, "n": len(rows), "buys": buys, "rows": rows,
+               "total_equities": len(all_eq), "capped": capped,
+               "method": "Score = rang percentile value (earnings+FCF yield) 50 % + quality "
+                         "(ROIC+marge+conversion FCF) 50 % · DCF FCFF pour la marge de sécurité."}
+    sauver_cache_fondamentaux(out_sec)
+    return out_sec
 
 
 def _investor_section(symbols: list, acmap: dict, names: dict, sector_of: dict) -> dict:

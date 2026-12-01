@@ -291,6 +291,8 @@ def main() -> None:
         _journal_opens(snap, opened, alpaca, bitmart)
         _journal_sells(snap, sold, alpaca, bitmart)
         _record_equity(alp_cap, bit_cap)
+        from packages.common.telegram_alerts import notifier_passage_live
+        notifier_passage_live(alp_cap, sent, opened, sold, reduce, fatal)
     _sync_obsidian()
     if fatal:              # après journal/equity : rien n'est perdu, mais le run est ROUGE
         fail_loud(fatal, alert_engine, code=4)

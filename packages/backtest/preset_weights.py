@@ -264,6 +264,16 @@ def preset_latest_weights_explique(
         from packages.ml.ranker_cs import moduler_poids_par_ranker
         w, _rk_diag = moduler_poids_par_ranker(A, w)
         d.note("ML ranker CS", f"actif={_rk_diag.get('actif')} · IC={_rk_diag.get('rank_ic_oos')}")
+    _ext_raw = os.environ.get("QUANT_EXT_CAP", "").strip()
+    if _ext_raw:
+        try:
+            _ext_cap = float(_ext_raw)
+        except ValueError:
+            _ext_cap = 0.0
+        if _ext_cap > 0 and A.shape[1] >= 200:
+            w, _n_freines = _frein_extension(A, t, w, _ext_cap)
+            d.note("frein extension",
+                   f"{_n_freines} titre(s) réduit(s) ×0.5 (> +{_ext_cap:.0%} / MM200)")
     w = _cap_weights_fn(w, _adaptive_cap_fn(cov, max_weight, corr_tighten))
     mkt = choisir_indice(data, dates, A, d)        # QML-009(a), panier par défaut
     br_univ = (breadth_univers(data, _eligibles(data, lookback))
@@ -282,6 +292,23 @@ def preset_latest_weights_explique(
         d.note("poids retenus",
                f"{len(poids)} ligne(s), somme {sum(poids.values()):.1%}")
     return poids, d
+
+
+def _frein_extension(A, t: int, w: np.ndarray, cap_ext: float) -> tuple[np.ndarray, int]:
+    """Réduit ×0.5 le poids des titres étendus au-delà de `cap_ext` au-dessus de leur MM200."""
+    w2 = np.asarray(w, dtype=float).copy()
+    tot = float(w2.sum())
+    if tot <= 0 or t < 199:
+        return w2, 0
+    ma200 = np.mean(A[:, t - 199 : t + 1], axis=1)
+    ext = np.where(ma200 > 0, A[:, t] / ma200 - 1.0, 0.0)
+    mask = (ext > cap_ext) & (w2 > 0)
+    n = int(mask.sum())
+    if n == 0:
+        return w2, 0
+    w2[mask] *= 0.5
+    s = float(w2.sum())
+    return (w2 * (tot / s) if s > 0 else w2), n
 
 
 def breadth_univers(data: dict, syms: list[str], ma_window: int = 200) -> float | None:

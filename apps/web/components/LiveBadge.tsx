@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useHealth } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { API_BASE, useHealth } from "@/lib/api";
 
 // FRAÎCHEUR DE LA DONNÉE, PAS DE LA REQUÊTE.
 //
@@ -25,11 +26,26 @@ function libelle(secs: number): string {
 
 export function LiveBadge() {
   const { data, dataUpdatedAt, isFetching } = useHealth();
+  const qc = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
   const [, tick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => tick((x) => x + 1), 1000);
     return () => clearInterval(id);
   }, []);
+
+  async function onRefresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await fetch(`${API_BASE}/api/refresh`, { method: "POST" });
+      await qc.invalidateQueries({ queryKey: ["health"] });
+    } catch {
+      // silencieux si hors-ligne
+    } finally {
+      setTimeout(() => setRefreshing(false), 1200);
+    }
+  }
 
   const ageServeur: number | undefined = data?.age_s ?? data?.snapshot_age_s;
   const ttl: number = data?.ttl_s ?? data?.snapshot_ttl_s ?? 900;
@@ -64,14 +80,14 @@ export function LiveBadge() {
 
   return (
     <span
-      className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-muted px-2 py-1 rounded-md border border-border"
+      className="inline-flex items-center gap-1.5 text-[11px] text-muted px-2 py-1 rounded-md border border-border"
       title={
         secs == null
           ? "Âge du snapshot inconnu"
           : refait
             ? `Données calculées à ${heure}. Le serveur en construit une nouvelle version EN CE MOMENT (1 à 3 min) ; en attendant il sert celle-ci, sans attente.`
             : bloque
-              ? `Données calculées à ${heure}, soit au-delà des ${Math.round(ttl / 60)} min prévues, et AUCUNE reconstruction n'est en cours. Vérifier le journal du serveur : grep 'snapshot rebuil' logs/app.log`
+              ? `Données calculées à ${heure}, soit au-delà des ${Math.round(ttl / 60)} min prévues, et AUCUNE reconstruction n'est en cours. Clique ↻ pour relancer.`
               : `Données calculées à ${heure}. Le serveur les recalcule toutes les ${Math.round(ttl / 60)} min ; entre deux, il sert la dernière version connue.`
       }
     >
@@ -79,7 +95,18 @@ export function LiveBadge() {
         className="inline-block w-1.5 h-1.5 rounded-full"
         style={{ background: couleur, boxShadow: `0 0 8px ${couleur}` }}
       />
-      {mot} <span className="text-muted2">{texte}</span>
+      <span className="hidden sm:inline">{mot}</span>{" "}
+      <span className="text-muted2">{texte}</span>
+      <button
+        type="button"
+        onClick={onRefresh}
+        disabled={refreshing}
+        title="Relancer un rafraîchissement du snapshot sur le serveur"
+        className="ml-0.5 text-muted hover:text-fg transition-colors disabled:opacity-40 cursor-pointer"
+        aria-label="Rafraîchir le snapshot"
+      >
+        {refreshing ? "…" : "↻"}
+      </button>
     </span>
   );
 }

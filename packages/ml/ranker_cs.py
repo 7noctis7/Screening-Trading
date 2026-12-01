@@ -19,12 +19,53 @@ import numpy as np
 NOMS_FEATURES = (
     "mom_12_1",
     "mom_12_1_vol",
+    "mom_resid_12_1",
     "mom_3m",
     "dist_high_52w",
     "vol_20",
     "vol_60",
     "dist_ma200",
 )
+
+
+def construire_panel_large(
+    data: dict,
+    syms: list[str] | None = None,
+    *,
+    min_barres: int = 300,
+    max_titres: int = 300,
+) -> tuple[list[str], list[str], np.ndarray]:
+    """Panel dynamique tolérant les NaN (entrées/sorties par date) jusqu'à `max_titres`.
+
+    Contrairement à `aligner_sans_trous` (qui rétrécissait l'univers à 20 noms), ce panel
+    conserve 150-300 titres sans look-ahead : `features_coupe` masque les NaN date par date."""
+    cands = syms if syms is not None else sorted(data)
+    retenus = [s for s in cands if data.get(s) and len(data[s]) >= min_barres]
+    retenus.sort(key=lambda s: -len(data[s]))
+    retenus = retenus[:max_titres]
+    if not retenus:
+        return [], [], np.zeros((0, 0), dtype=float)
+
+    maps: list[dict[str, float]] = []
+    toutes_dates: set[str] = set()
+    for s in retenus:
+        m: dict[str, float] = {}
+        for b in data[s]:
+            c = getattr(b, "close", None)
+            ts = getattr(b, "ts", None)
+            if c is not None and c == c and c > 0 and ts is not None:
+                j = ts.isoformat()[:10]
+                m[j] = float(c)
+                toutes_dates.add(j)
+        maps.append(m)
+
+    dates = sorted(toutes_dates)
+    idx_date = {d: i for i, d in enumerate(dates)}
+    A = np.full((len(retenus), len(dates)), np.nan, dtype=float)
+    for row, m in enumerate(maps):
+        for d, px in m.items():
+            A[row, idx_date[d]] = px
+    return retenus, dates, A
 
 
 def cs_rank(vals: np.ndarray) -> np.ndarray:
@@ -70,8 +111,19 @@ def features_coupe(A: np.ndarray, t: int) -> tuple[np.ndarray, np.ndarray]:
         vol_60 = np.nanstd(r60, axis=1) * np.sqrt(252.0)
         vol_20 = np.nanstd(r60[:, -20:], axis=1) * np.sqrt(252.0)
         mom_vol = np.where(valide & (vol_60 > 1e-6), mom_12_1 / vol_60, np.nan)
+        # Momentum résiduel (alpha idiosyncratique net du bêta marché 60j)
+        mkt_r60 = np.nanmedian(r60, axis=0)
+        mkt_var = float(np.nanvar(mkt_r60)) if np.isfinite(mkt_r60).any() else 0.0
+        if mkt_var > 1e-10 and np.isfinite(mom_12_1).any():
+            mc = mkt_r60 - np.nanmean(mkt_r60)
+            rc = r60 - np.nanmean(r60, axis=1, keepdims=True)
+            cov_m = np.nanmean(rc * mc[None, :], axis=1)
+            beta = np.clip(cov_m / mkt_var, 0.0, 3.0)
+            mom_resid = np.where(valide, mom_12_1 - beta * float(np.nanmedian(mom_12_1)), np.nan)
+        else:
+            mom_resid = mom_12_1
 
-    brut = [mom_12_1, mom_vol, mom_3m, dist_hi, -vol_20, -vol_60, dist_ma]
+    brut = [mom_12_1, mom_vol, mom_resid, mom_3m, dist_hi, -vol_20, -vol_60, dist_ma]
     X = np.column_stack([cs_rank(col) for col in brut])
     return X, valide
 
@@ -147,8 +199,8 @@ def tailler_par_confiance(w_base: np.ndarray, scores: np.ndarray,
 def evaluer_ranker_oos(
     A: np.ndarray,
     *,
-    horizon: int = 10,
-    step: int = 10,
+    horizon: int = 21,
+    step: int = 21,
     min_train_steps: int = 12,
 ) -> dict[str, Any]:
     """Walk-forward purgé (entraînement strictement ≤ t - horizon). Rend RankIC OOS & t-stat."""
@@ -201,8 +253,8 @@ def moduler_poids_par_ranker(
     w_base: np.ndarray,
     *,
     amplitude: float = 0.35,
-    horizon: int = 10,
-    step: int = 10,
+    horizon: int = 21,
+    step: int = 21,
     min_train_steps: int = 10,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Auto-gating causal : module `w_base` via `CSRanker` uniquement si RankIC OOS > 0."""
